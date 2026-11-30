@@ -1,169 +1,226 @@
 # Movio — Virtual Companion for visionOS
 
-Movio is an experimental research companion for people watching films, theatre and other performing arts. It combines conversation, optional web search, screenshot questions, speech input/output and manual mood control in a standalone SwiftUI application.
+Movio is a virtual companion for Apple Vision Pro that you can talk to while watching films, theatre and other performances. Ask it about what you're seeing, by voice or text, or show it an image, and it answers aloud in the mood you choose. Movio is a research prototype from the [ACCESS](https://cordis.europa.eu/project/id/101129865) project.
 
-This is **Movio V0.1 with NVIDIA Nemotron 3.5 Lightning**, replacing the deprecated NVIDIA GPT-OSS text endpoint. The standalone app runs without Unity.
+## Quick start
 
-## Status
+**Requirements:** a Mac with Xcode 26.6 or later (the app targets visionOS 26.1 and later) and an [NVIDIA API key](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b).
 
-The Lightning text adapter has passed authenticated chat, JSON planning and search-result continuation checks. The updated standalone application builds for visionOS Simulator and the visionOS device SDK and launches in the simulator. Full GUI chat/audio, real Tavily/Qwen service calls and physical Vision Pro behavior have not been validated end to end for this update.
+1. Clone the repository and open the project:
+   ```sh
+   git clone https://github.com/ACCESS-MSCA/VirtualCompanionVisionProDemo.git
+   open VirtualCompanionVisionProDemo/VirtualCompanionVisionProDemo.xcodeproj
+   ```
+2. In Xcode, choose **Apple Vision Pro** as the run destination and press **⌘R**. To run on a headset, first select your team under **Signing & Capabilities**.
+3. In the app, expand **NVIDIA API key · this session** and paste your key.
+4. Ask a question, such as “Who directed Arrival (2016)?”
 
-V0.1 uses Apple speech synthesis and manual moods. Kokoro and automatic emotion inference belong to V0.2; local play knowledge and the bounded native tool harness belong to V0.3. They are not included in this source snapshot.
+Web search also needs a Tavily key; see [Configuration](#configuration).
 
 ## Features
 
-| Feature | V0.1 implementation |
-| --- | --- |
-| Text conversation | `nvidia/nemotron-3.5-lightning-30b-a3b` through NVIDIA Integrate |
-| Optional web search | JSON action planning, Tavily search and final-answer composition |
-| Screenshot questions | Qwen-VL through Hugging Face Router, or an optional ModelScope route |
-| Speech input | Apple's Speech framework and `AVAudioEngine`, with push-to-talk and silence detection |
-| Speech output | Apple `AVSpeechSynthesizer`, repeat-last-answer and stop controls |
-| Mood steering | Manual `happy`, `calm`, `sad`, `crying`, `angry` and `anxious` delivery through style instructions, rate and pitch presets |
-| Conversation interface | Chat history, engine badge, screenshot picker, image URL input and clear-conversation control |
+| Feature | What it does | Powered by |
+| --- | --- | --- |
+| Conversation | Answers questions about films, theatre and performances, keeping the chat history | NVIDIA Nemotron 3.5 Lightning |
+| Web search | Looks up current information when a question needs it (optional) | Tavily |
+| Image questions | Answers questions about an image from your Photos library or an HTTPS URL | NVIDIA Nemotron 3.5 Super VL |
+| Voice input | Tap **Speak** to ask aloud; listening stops after a short pause | Apple Speech |
+| Spoken answers | Reads each answer aloud, with **Repeat last answer** and **Stop** controls | Apple speech synthesis |
+| Moods | Choose happy, calm, sad, crying, angry or anxious to change the wording, speaking rate and pitch | Prompt styles and voice presets |
 
-Mood selection controls delivery; it is not an emotion diagnosis. No automatic mood classifier is present in V0.1.
+Moods are chosen by you; Movio does not detect emotions. A label at the top shows which model is answering.
 
-## Setup
-
-Use a Mac with Xcode and the visionOS SDK. The existing standalone project was checked with Xcode 26.6 and targets visionOS 26.1 or later. A physical headset requires a signing team and compatible visionOS version.
-
-### Using this two-file source snapshot
-
-This upload contains:
-
-```text
-README.md           setup, behavior, configuration, licenses and acknowledgment
-ContentView.swift   SwiftUI view, model clients, search, speech, moods and legacy bridge
-```
-
-`ContentView.swift` includes the updated NVIDIA client and all of its request/response types. It does not require a separate `NvidiaChatClient.swift`. If your project already contains that separate client from the development copy, remove it from the app target before using this combined file to avoid duplicate type definitions.
-
-These two files are a source snapshot, not a complete Xcode project. Replace `ContentView.swift` in your existing visionOS app, retaining its app entry point, project settings and resources. To use a fresh visionOS project, its window scene must present `ContentView()`; keep only one `@main` app type.
-
-The app needs the following nonempty Info.plist permission descriptions:
-
-| Key | Example description |
-| --- | --- |
-| `NSMicrophoneUsageDescription` | Movio needs access to the microphone to listen to your questions. |
-| `NSSpeechRecognitionUsageDescription` | Movio uses speech recognition to convert your voice into text so you can talk to the assistant. |
-
-Check generated Xcode Info.plist build settings too: an empty generated override can replace a valid description in a source plist. This override was corrected in the development project; replacing this Swift file alone does not change another project's build settings.
+## Configuration
 
 ### API keys
 
-For NVIDIA, expand **NVIDIA API key · this session** above the conversation and paste your personal key into the secure field. The app holds that entry only in memory until it closes. The supplied source contains no embedded API keys.
+Only the NVIDIA key is required. You can paste it into the app, which keeps it in memory until the app closes, or set it as an environment variable. The Tavily key can only be set as an environment variable.
 
-Alternatively, configure the following environment variables in your local Xcode Run scheme:
+| Variable | Used for | Get a key |
+| --- | --- | --- |
+| `NVIDIA_API_KEY` (or `MOVIO_NVIDIA_API_KEY`) | Conversation and image questions | [NVIDIA](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b) |
+| `MOVIO_TAVILY_API_KEY` | Web search | [Tavily](https://www.tavily.com/) |
 
-| Variable | Purpose |
-| --- | --- |
-| `NVIDIA_API_KEY` | Nemotron Lightning conversation; takes precedence over the alias below |
-| `MOVIO_NVIDIA_API_KEY` | Alternative NVIDIA key variable |
-| `MOVIO_TAVILY_API_KEY` | Optional Tavily search |
-| `MOVIO_HF_TOKEN` | Optional Qwen-VL inference through Hugging Face Router |
-| `MOVIO_MODELSCOPE_TOKEN` | Optional ModelScope vision route |
+To set them, open **Product › Scheme › Edit Scheme… › Run › Arguments** and add them under **Environment Variables**. Leave **Shared** unticked so the scheme, and your keys, stay out of git. `.env` files are not loaded.
 
-Only NVIDIA has a key-entry field in this V0.1 interface. The upload copy reads optional search/vision keys from the environment. `.env` files are not loaded automatically. Keep credentials out of Swift literals, README examples and shared scheme files.
+### Vision model
 
-The default vision model is `Qwen/Qwen2.5-VL-72B-Instruct:nebius`. Changing `hfModel` to a supported model ending in `:modelscope` selects the existing ModelScope adapter. Provider availability, token permissions and billing must be checked separately. These vision/search routes were preserved rather than newly validated.
+Image questions use `nvidia/nemotron-3.5-super-vl-120b-a12b`, on the same NVIDIA endpoint and key as the conversation. To use another NVIDIA vision model, change `visionModel` in `ContentView.swift`. A model name ending in `:modelscope` switches to ModelScope, which needs a `MOVIO_MODELSCOPE_TOKEN` environment variable ([get a token](https://modelscope.cn/), [user agreement](https://www.modelscope.cn/protocol/%E7%94%A8%E6%88%B7%E5%8D%8F%E8%AE%AE)).
+
+### Permissions
+
+The app asks for microphone and speech-recognition access the first time you tap **Speak**. The permission messages are already set in `Info.plist`.
 
 ## Usage
 
-1. Build and run the standalone app in an Apple Vision Pro simulator or on a paired headset.
-2. Supply your NVIDIA key and type a question, such as “Who directed Arrival (2016)?”
-3. Select a mood to explore differences in wording and speech delivery. Use **Repeat last answer** to replay the latest response or **Stop** to stop speech.
-4. Ask a current-information question to exercise web planning once Tavily is configured. A failed lookup does not verify a fact.
-5. Attach a screenshot using **Screenshot**, or enter an HTTPS image URL, to use the existing vision route. With no typed question, the app supplies a default image-description request.
-6. Use **Speak** for microphone input after granting permissions. Simulator microphone/recognition support is limited and does not demonstrate headset behavior.
+**Ask a question.** Type in **Type your prompt…** and tap **Send**, or tap **Speak** and talk; your words appear as you speak and are sent automatically when you pause. Answers appear in the chat and are read aloud. Use **Repeat last answer** to hear one again, **Stop** to silence it, and **Clear Conversation** to start over.
 
-An attached image routes the V0.1 turn through Qwen's vision flow. Optional, orchestrator-selected frame inspection is a V0.3 feature, not V0.1 behavior. A screenshot is a still image and cannot establish unseen earlier events or motion.
+**Change the mood.** Pick one from the **Mood** menu; it applies to the next answer.
+
+**Ask about an image.** Tap **Screenshot** to choose an image from Photos, or paste an HTTPS link into **Image URL (optional)**, then ask your question. If you leave the question empty, Movio describes the image. The image is cleared after each answer. Movio sees only that one still frame, not what happened before or after it.
+
+**Get current information.** With a Tavily key set, Movio searches the web on its own when a question needs it. If the search fails, the answer has not been checked against the web.
+
+> In the simulator, microphone and speech recognition are limited; use a headset to test voice input properly.
 
 ## Architecture
 
 ```text
-Typed question / final microphone transcript
-    → conversation context and selected manual mood
-    → Nemotron Lightning JSON planning
-        → final action: compose the conversational answer
-        → search_web action: Tavily result → compose the final answer
-    → existing tone handling
-    → display the final answer → Apple speech
+Question (typed, or spoken and transcribed on device)
+    → Nemotron: plan an action, using the chat history
+        → answer directly
+        → or search_web: Tavily → Nemotron composes the answer
+    → Nemotron: tone rewrite (friendly rewrite if stiff, then the chosen mood)
+    → show the answer → speak it with Apple speech, at the mood's rate and pitch
 
-Screenshot or image URL + question
-    → image preparation → existing Qwen vision planning
-    → optional web search → final answer and tone handling
-    → display the final answer → Apple speech
+Image (Photos or HTTPS link) + question
+    → resize and compress the image
+    → Nemotron Super VL: plan an action from the image and question (JSON)
+        → ask_user: show and speak the follow-up question (stops here)
+        → final, or search_web: Tavily
+    → Nemotron Super VL: write the answer as plain text, using any search result
+    → Nemotron: tone rewrite → show → speak
 ```
 
-| Component in ContentView.swift | Responsibility |
+Each question makes several remote model calls, usually 2–4.
+
+### Files
+
+```text
+VirtualCompanionVisionProDemo.xcodeproj    Xcode project
+VirtualCompanionVisionProDemo/
+  VirtualCompanionVisionProDemoApp.swift   app entry point: main window and immersive space
+  ContentView.swift                        almost all app logic (see below)
+  AppModel.swift                           immersive-space state
+  ImmersiveView.swift                      RealityKit immersive scene (template, unused)
+  ToggleImmersiveSpaceButton.swift         open/close button for the space (template, unused)
+  Info.plist, Assets.xcassets              permissions and assets
+Packages/RealityKitContent/                RealityKit content package
+VirtualCompanionVisionProDemoTests/        offline and optional live tests
+docs/                                      README images
+```
+
+### Main types in `ContentView.swift`
+
+| Type | Responsibility |
 | --- | --- |
-| `NvidiaChatClient` | NVIDIA request construction, message normalization, token limits, status checks and final-content decoding |
-| `HFVLMClient` and ModelScope adapter | Existing remote Qwen image/text requests |
-| `ContentView` | Conversation UI, JSON action planning, Tavily search and answer composition |
-| `SpeechManager` | Apple speech synthesis, voices, playback session and manual mood delivery |
-| `SpeechToTextManager` | Microphone capture, recognition permissions, partial/final transcripts and silence handling |
-| `MoodTag`, `styleBlock(for:)`, speech presets | Manual wording and speech-delivery preferences |
-| `MovioUnityBridge` and C exports | Retained legacy integration surface; unused by the standalone app |
+| `ContentView` | Interface, action planning, image preparation, tone rewrites and the optional ModelScope route (`modelScopeChat`, off by default) |
+| `NvidiaChatClient` | Nemotron text requests (`send`) and image requests (`visionChat`): request building, token limits, error handling and final-answer decoding |
+| `TavilyClient` | Tavily search requests, errors and result formatting |
+| `SpeechManager` | Speaking answers with Apple speech synthesis |
+| `SpeechToTextManager` | Microphone capture, permissions, live transcripts and stopping after a pause |
+| `MoodTag`, `styleBlock(for:)`, `ttsParams(for:)` | The six moods, their wording guides and their speech rate and pitch |
+| `MovioUnityBridge` and C exports | Legacy Unity integration; unused by the app |
 
-### Lightning request settings
+### Where your data goes
 
-The NVIDIA endpoint remains `https://integrate.api.nvidia.com/v1/chat/completions`. The model is now `nvidia/nemotron-3.5-lightning-30b-a3b`.
+Your questions, the chat history and any images you attach are sent to the remote services below; your voice is not.
 
-The Swift adaptation uses temperature `1`, top-p `0.95`, thinking enabled, a default total output limit of 4,096 tokens and a reasoning budget of at most 1,024 tokens, capped at half the requested total. Requests time out after 60 seconds. It uses `stream: false` because this V0.1 interface displays and speaks completed answers.
+- **Sent to NVIDIA:** every question with the chat history, for planning, answers and tone rewrites, and any images you attach.
+- **Sent to Tavily:** search queries, when a question needs a web search.
+- **Fetched from its host:** an image link, when you paste one.
+- **Kept on the device:** speech recognition (on-device only), speech synthesis and the interface.
 
-Only final `message.content` is decoded. Separate `reasoning_content` is not retained, displayed, logged or spoken. Empty, incomplete, oversized or reasoning-marked final responses are rejected. The client prepares a leading system message followed by alternating user/assistant turns, and treats search evidence as untrusted conversation content rather than system instructions.
+No model runs offline, and no model weights are included in this repository.
 
-V0.1 retains JSON action planning and its existing retry/tone flow. It does not implement V0.3's bounded native function-calling loop. The Lightning API accepted JSON output requests in authenticated checks; a native tool-call round trip has not been established by this update.
+## Developer notes
 
-### Local and remote processing
+### Nemotron requests
 
-- **Remote:** NVIDIA conversation and tone requests; Tavily searches; Qwen image inference through Hugging Face or ModelScope. A supplied image URL also contacts that image host.
-- **System frameworks:** SwiftUI, microphone/audio handling, Apple speech synthesis and Speech recognition. The existing request setting for on-device recognition does not establish availability for every device or language.
+`NvidiaChatClient` sends non-streaming requests to `https://integrate.api.nvidia.com/v1/chat/completions`:
 
-No Nemotron or Qwen model weights are bundled. This version does not provide an offline conversation model. Multiple remote requests may occur for a single user question.
+| Setting | Text (`send`) | Images (`visionChat`) |
+| --- | --- | --- |
+| Model | `nvidia/nemotron-3.5-lightning-30b-a3b` | `nvidia/nemotron-3.5-super-vl-120b-a12b` |
+| Temperature / top-p | `1` / `0.95` | `0.2` / model default |
+| Output limit | 4,096 tokens by default, clamped to 128–32,768 | 192 for planning and 400 for the answer in the app (512 by default), clamped to 64–32,768 |
+| Response format | JSON for planning, plain text for answers | JSON for planning, plain text for answers |
+| Thinking | Enabled, reasoning budget at most 1,024 tokens or half the output limit (Lightning only) | Disabled, so short planning calls are not used up |
+| Images | — | Sent as a base64 data URL in an `image_url` content part |
+| Timeout | 60 seconds | 60 seconds |
+
+- **Message order:** one system message, then the conversation turns, ending with the user. Text requests merge consecutive turns from the same role; image requests send text-only messages as plain strings.
+- **Search results:** passed as conversation content labelled as untrusted, never as system instructions.
+- **What is kept:** only the final `message.content`. `reasoning_content` is never stored, shown, logged or spoken.
+- **What is rejected:** a response over 1 MB, one that did not finish normally (`finish_reason` is not `stop`), an empty one, or one containing `<|` or `<think`.
+
+Tool use is JSON action planning (see [Architecture](#architecture)), not native function calling; native tool calls have not been tested with Lightning.
+
+### Tests
+
+The offline tests cover `NvidiaChatClient` (text and image request settings, message preparation, response checks and HTTP errors), `TavilyClient` (request, result formatting and errors) and the mood list. They use a stubbed network, so they need no API keys. Run them in Xcode with **⌘U** on an Apple Vision Pro simulator, or from the command line:
+
+```sh
+xcodebuild test -project VirtualCompanionVisionProDemo.xcodeproj \
+  -scheme VirtualCompanionVisionProDemo \
+  -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
+```
+
+Five optional live tests call the real services: Nemotron answers a question; Nemotron Super VL names the colour of a generated image, plans in JSON with the app's planning prompt, and writes a plain-text answer with the app's answer prompt; and Tavily runs a search. Each runs only when its key is set and is skipped otherwise. Each run uses a little API credit. To run them, add the keys with a `TEST_RUNNER_` prefix (Xcode removes it before passing them to the tests):
+
+```sh
+TEST_RUNNER_NVIDIA_API_KEY=… TEST_RUNNER_MOVIO_TAVILY_API_KEY=… \
+  xcodebuild test -project VirtualCompanionVisionProDemo.xcodeproj \
+  -scheme VirtualCompanionVisionProDemo \
+  -destination 'platform=visionOS Simulator,name=Apple Vision Pro'
+```
+
+Speech, the interface and the ModelScope route are not covered by tests.
+
+### Reusing the code in another project
+
+Copy `ContentView.swift` into the app target; it contains the NVIDIA client and all its types. The app's window must present `ContentView()`, and there must be only one `@main` type. Check the target's generated Info.plist settings too: an empty `NSMicrophoneUsageDescription` or `NSSpeechRecognitionUsageDescription` there overrides the value in `Info.plist`.
+
+### Immersive space
+
+The app declares a full-immersion `ImmersiveSpace` that loads the `Immersive` scene from `RealityKitContent`, but `ToggleImmersiveSpaceButton` is never shown, so the space cannot be opened. This is unused Xcode template code.
 
 ### Legacy Unity bridge
 
-The file retains C exports such as `movioSetConfig`, `movioSetMood`, `movioAskText`, `movioAskVisionBase64`, `movioStartSTT`, `movioStopSTT`, `movioSpeak` and `movioStopSpeak`.
-
-The legacy bridge was not migrated or validated in this standalone update. Its explicit GPT-OSS model selections and legacy event labels remain historical integration code. Do not treat this snapshot as a verified Lightning migration for Unity. Running the SwiftUI app does not initialize a Unity runtime.
+`MovioUnityBridge` exposes C functions for a Unity front end: `registerUnityCallback`, `movioSetConfig`, `movioSetMood`, `movioAskText`, `movioAskVisionBase64`, `movioStartSTT`, `movioStopSTT`, `movioSpeak` and `movioStopSpeak`. Its image calls use the same NVIDIA vision model as the app, but its text calls still request `openai/gpt-oss-20b`, which NVIDIA has deprecated, so they are expected to fail until they are moved to Nemotron Lightning. `movioSetConfig` keeps its third argument (formerly a Hugging Face token) so existing Unity builds still link, but ignores it. The SwiftUI app does not use the bridge.
 
 ## Validation and limitations
 
-Validation recorded on 29 November 2026:
+### Tested
 
-| Check | Result |
-| --- | --- |
-| Authenticated Lightning provider probes | HTTP 200 for a plain factual answer, JSON final-action planning and JSON search planning |
-| Actual Swift client integration | Selected `search_web`, then returned a plain-text limitation after a clearly labelled fixture search result |
-| Focused Swift adapter checks | Passed request settings, missing-key rejection, message preparation, evidence isolation, reasoning exclusion and incomplete-response rejection |
-| Development project SDK builds | visionOS Simulator and unsigned visionOS device SDK builds passed |
-| Combined single-file upload | Built successfully for visionOS Simulator without a separate NVIDIA client file; credential-pattern scan passed |
-| Simulator launch | Updated standalone application launched; NVIDIA key control visually inspected |
-| Real Tavily search and Qwen vision | Not validated for this update; continuation checks used fixture search evidence |
-| Full GUI chat, secure-field paste and audible playback | Not established by the automated simulator checks |
-| Physical Vision Pro behavior | Not tested |
+| Check | Date | Result |
+| --- | --- | --- |
+| Build of this repository for visionOS Simulator (Xcode 27.0) | 30 Nov 2026 | Passed |
+| Offline tests in this repository (visionOS 27.0 simulator) | 30 Nov 2026 | 34 tests, 48 cases, all passed |
+| Live tests with real keys | 30 Nov 2026 | All 5 passed: Nemotron text; Nemotron Super VL image description, JSON planning and plain-text answer (with the app's prompts); Tavily search |
+| Simulator and unsigned device builds of the development copy (Xcode 26.6) | 29 Nov 2026 | Passed; no credentials found in the source |
+| App launch in the simulator | 29 Nov 2026 | Launched; NVIDIA key field checked by eye |
 
-The original adapter's successful tests do not prove that every model answer, search choice or mood rewrite is correct. The model may produce inaccurate answers or unsupported claims. V0.1 retains prototype limitations in cancellation, turn isolation and evidence handling that V0.3 addresses separately. Provider quotas, pricing and endpoint availability may change; check [NVIDIA's model page](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b) before relying on its advertised prototype endpoint.
+### Not tested
+
+- Image questions in the app, end to end
+- A full chat in the interface, pasting into the key field, and hearing spoken answers
+- Apple Vision Pro hardware
+
+### Known limitations
+
+- Answers, search decisions and mood rewrites can be wrong; the model can make unsupported claims.
+- Stopping a request midway, and keeping each question's search results separate from the next, are prototype quality.
+- Voice input works only on devices and languages with on-device speech recognition.
+- Image answers come from a different model than earlier versions (Qwen2.5-VL), so they may differ.
+- Automated tests cover the NVIDIA and Tavily clients and the mood list, not speech or the interface.
+- The immersive space cannot be opened, and the legacy Unity bridge still uses a deprecated model.
+- NVIDIA's hosted endpoint, quotas and pricing may change.
 
 ## License
 
-A project-wide license for Movio's own application code has not yet been specified in the supplied standalone project. Existing authorship notices are retained. This README does not apply the licenses of external models to Movio's own code.
+Apache License 2.0, see `LICENSE`. External models, services and SDKs keep their own licenses and terms:
 
-External models, services and SDKs keep their respective licenses and terms:
-
-| Component | Source / use | License or terms |
+| Dependency | Source | License |
 | --- | --- | --- |
-| NVIDIA Nemotron 3.5 Lightning 30B A3B | [NVIDIA model card](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/modelcard); remote text inference | OpenMDW License Agreement 1.1 for the model; separate NVIDIA API Trial Terms for the hosted trial service |
-| Qwen2.5-VL-72B-Instruct | [Qwen checkpoint](https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct); existing remote vision route | Checkpoint-specific [Qwen license](https://huggingface.co/Qwen/Qwen2.5-VL-72B-Instruct/blob/main/LICENSE); hosting-provider terms also apply |
-| Hugging Face Router / optional ModelScope | Existing vision hosting adapters | Respective service terms, permissions, charges and quotas |
-| Tavily | [Tavily](https://www.tavily.com/); optional external search | Tavily service terms; retrieved content retains its original rights and attribution |
-| Apple frameworks and RealityKit template resources | SwiftUI, Speech, AVFoundation, PhotosUI and RealityKit | Applicable Apple SDK/resource terms and existing source notices |
-
-The model license and hosted-service terms are separate. Models are accessed remotely rather than redistributed as weights in this snapshot. Play text, screenshots, images and web content retain their own rights. V0.2/V0.3 model/runtime dependencies are outside this version's dependency list.
+| NVIDIA Nemotron 3.5 Lightning 30B A3B | [NVIDIA model card](https://build.nvidia.com/nvidia/nemotron-3.5-lightning-30b-a3b/modelcard) | [OpenMDW License Agreement 1.1](https://openmdw.ai/license/1-1/) |
+| NVIDIA Nemotron 3.5 Super VL 120B A12B | [NGC model card](https://catalog.ngc.nvidia.com/orgs/nim/nvidia/models/nemotron-3.5-super-vl-120b-a12b/-/model-card) | [OpenMDW License Agreement 1.1](https://openmdw.ai/license/1-1/) |
+| Tavily | [Tavily](https://www.tavily.com/) | [Tavily Platform Terms of Service](https://www.tavily.com/terms) |
+| Apple frameworks and RealityKit template resources | Apple SDK: SwiftUI, Speech, AVFoundation, PhotosUI and RealityKit | [Xcode and Apple SDKs Agreement](https://developer.apple.com/support/terms/) |
 
 ## Acknowledgement
+
+<img src="docs/eu-flag.svg" alt="EU emblem" height="60" align="left">
 
 This work is part of the [ACCESS](https://cordis.europa.eu/project/id/101129865) project, which has received funding from the European Union's Horizon Europe research and innovation programme under the Marie Skłodowska-Curie grant agreement No 101129865.
 

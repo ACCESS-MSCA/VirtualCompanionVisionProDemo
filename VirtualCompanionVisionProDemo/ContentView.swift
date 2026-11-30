@@ -69,6 +69,7 @@ enum NvidiaClientError: LocalizedError {
 
 final class NvidiaChatClient {
     nonisolated static let lightningModel = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    nonisolated static let visionModel = "nvidia/nemotron-3.5-super-vl-120b-a12b"
     private let endpoint = URL(string: "https://integrate.api.nvidia.com/v1/chat/completions")!
     private let session: URLSession
     init(session: URLSession = .shared) { self.session = session }
@@ -150,122 +151,182 @@ final class NvidiaChatClient {
     }
 }
 
-// MARK: - HF VLM (Qwen2.5-VL via Hugging Face Router)
-// OpenAI-compatible /v1/chat/completions with "image_url" parts (we'll send a data URL).
-struct HFImageURL: Codable { let url: String }
-struct HFContentPart: Codable {
+// MARK: - NVIDIA vision requests (image + text)
+
+/// One message in an image request. Text-only messages are sent as a plain string;
+/// messages with an image are sent as OpenAI-style content parts.
+struct NvidiaVisionMessage: Encodable {
+    let role: String
+    let parts: [VisionContentPart]
+    private enum CodingKeys: String, CodingKey { case role, content }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(role, forKey: .role)
+        if parts.allSatisfy({ $0.type == "text" }) {
+            try c.encode(parts.compactMap(\.text).joined(separator: "\n\n"), forKey: .content)
+        } else {
+            try c.encode(parts, forKey: .content)
+        }
+    }
+}
+
+struct NvidiaVisionRequest: Encodable {
+    let model: String
+    let messages: [NvidiaVisionMessage]
+    let temperature: Double
+    let max_tokens: Int
+    let stream: Bool
+    let response_format: ResponseFormat?
+    let chat_template_kwargs: ChatRequest.Template
+}
+
+extension NvidiaChatClient {
+    /// Merges all system messages into one leading system message, then keeps the other turns in order.
+    static func preparedVisionMessages(_ messages: [VisionMessage]) throws -> [NvidiaVisionMessage] {
+        let system = messages.filter { $0.role == "system" }
+            .flatMap(\.content).compactMap(\.text)
+            .filter { !$0.isEmpty }
+        let turns = messages.filter { $0.role != "system" }
+        guard turns.allSatisfy({ ["user", "assistant"].contains($0.role) }),
+              turns.last?.role == "user" else { throw NvidiaClientError.invalidMessages }
+        let head = system.isEmpty ? [] : [NvidiaVisionMessage(role: "system",
+                                                               parts: [VisionContentPart(type: "text", text: system.joined(separator: "\n\n"), image_url: nil)])]
+        return head + turns.map { NvidiaVisionMessage(role: $0.role, parts: $0.content) }
+    }
+
+    func makeVisionRequest(messages: [VisionMessage], apiKey: String, model: String = visionModel,
+                           maxTokens: Int = 512, temperature: Double = 0.2,
+                           responseFormat: ResponseFormat? = nil) throws -> URLRequest {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw NvidiaClientError.missingKey }
+        let body = NvidiaVisionRequest(model: model,
+                                       messages: try Self.preparedVisionMessages(messages),
+                                       temperature: temperature,
+                                       max_tokens: min(32768, max(64, maxTokens)),
+                                       stream: false,
+                                       response_format: responseFormat,
+                                       // Short planning and answer calls; thinking would use up the token limit.
+                                       chat_template_kwargs: .init(enable_thinking: false))
+        var request = URLRequest(url: endpoint, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try JSONEncoder().encode(body)
+        return request
+    }
+
+    /// Sends an image request and returns the final answer text.
+    func visionChat(messages: [VisionMessage], apiKey: String, model: String = visionModel,
+                    maxTokens: Int = 512, temperature: Double = 0.2,
+                    responseFormat: ResponseFormat? = nil) async throws -> String {
+        try Task.checkCancellation()
+        let request = try makeVisionRequest(messages: messages, apiKey: apiKey, model: model,
+                                            maxTokens: maxTokens, temperature: temperature,
+                                            responseFormat: responseFormat)
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw NvidiaClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw NvidiaClientError.http(http.statusCode) }
+        let decoded = try Self.decode(data)
+        return decoded.choices.first?.message?.content.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+}
+
+// MARK: - Image message types
+// OpenAI-compatible chat messages with "image_url" parts (images are sent as data URLs).
+struct VisionImageURL: Codable { let url: String }
+struct VisionContentPart: Codable {
     let type: String           // "text" or "image_url"
     let text: String?
-    let image_url: HFImageURL?
+    let image_url: VisionImageURL?
 }
-struct HFMessage: Codable {
+struct VisionMessage: Codable {
     let role: String           // "user", "assistant", "system"
-    let content: [HFContentPart]
+    let content: [VisionContentPart]
 }
-struct HFChatRequest: Codable {
-    let messages: [HFMessage]
-    let model: String
-    let stream: Bool
-    let temperature: Double?
-    let max_tokens: Int?
-    let response_format: ResponseFormat?
+// MARK: - Vision prompts (shared with the tests)
+
+enum VisionPrompts {
+    static let plan = """
+    You are Movio-Vision. Use the IMAGE and the user's text.
+    Return exactly ONE JSON object on a single line with no extra text.
+    Allowed actions:
+    - {"action":"search_web","query":"..."}
+    - {"action":"final","answer":"..."}
+    - {"action":"ask_user","question":"..."}
+    Rules: plain JSON only; keep queries short and specific.
+    """
+    static let planMaxTokens = 192
+
+    static let finalAnswer = """
+    Write the final answer as Movio. Start conversational and human — natural contractions, short opener if it fits (Yeah—, Oh totally—). Keep it brief (2–4 sentences) unless the user asked for depth. Use plain text only (no markdown). Then add exactly one line: "Fun fact: …". If a web result is provided, base facts on it. Optionally include up to 3 short Sources lines like "- Title — URL".
+    """
+    // Room for 2–4 sentences, a fun fact and up to three source lines.
+    static let finalAnswerMaxTokens = 400
 }
-struct HFChatResponse: Codable {
-    struct Choice: Codable {
-        struct Message: Codable { let role: String?; let content: String? }
-        let index: Int?
-        let message: Message?
-        let finish_reason: String?
+
+// MARK: - Tavily search client
+
+enum TavilyClientError: LocalizedError {
+    case missingKey, http(Int), invalidResponse
+    var errorDescription: String? {
+        switch self {
+        case .missingKey: return "No Tavily API key is set."
+        case .http(let code): return "Tavily returned HTTP \(code)."
+        case .invalidResponse: return "Tavily returned an unreadable response."
+        }
     }
-    let choices: [Choice]
 }
 
-final class HFVLMClient {
-    private let endpoint = URL(string: "https://router.huggingface.co/v1/chat/completions")!
+final class TavilyClient {
+    struct Result: Codable { let title: String?; let url: String?; let content: String? }
+    struct Response: Codable { let answer: String?; let results: [Result]? }
 
-    /// Send a prompt + local image (as data URL) to Qwen2.5-VL through HF Router.
-    func analyze(imageData: Data,
-                 mime: String = "image/jpeg",
-                 prompt: String,
-                 hfToken: String,
-                 model: String = "Qwen/Qwen2.5-VL-72B-Instruct:nebius",
-                 maxTokens: Int = 512,
-                 temperature: Double = 0.5) async throws -> String {
+    private let endpoint = URL(string: "https://api.tavily.com/search")!
+    private let session: URLSession
+    init(session: URLSession = .shared) { self.session = session }
 
-        // Build a data URL using the provided MIME (e.g., image/jpeg or image/png)
-        let dataURL = "data:\(mime);base64," + imageData.base64EncodedString()
-
-        let msg = HFMessage(
-            role: "user",
-            content: [
-                HFContentPart(type: "text", text: prompt, image_url: nil),
-                HFContentPart(type: "image_url", text: nil, image_url: HFImageURL(url: dataURL))
-            ]
-        )
-
-        let body = HFChatRequest(
-            messages: [msg],
-            model: model,
-            stream: false,
-            temperature: temperature,
-            max_tokens: maxTokens,
-            response_format: nil
-        )
-
+    func makeRequest(query: String, apiKey: String) throws -> URLRequest {
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw TavilyClientError.missingKey }
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(hfToken)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try JSONEncoder().encode(body)
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, http.statusCode == 413 {
-            throw NSError(domain: "HF", code: 413,
-                          userInfo: [NSLocalizedDescriptionKey: "Image too large for server. I reduced size automatically—please retry. If it persists, try a smaller screenshot."])
-        }
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let text = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw NSError(domain: "HF", code: (resp as? HTTPURLResponse)?.statusCode ?? -1,
-                          userInfo: [NSLocalizedDescriptionKey: text])
-        }
-
-        let decoded = try JSONDecoder().decode(HFChatResponse.self, from: data)
-        return decoded.choices.first?.message?.content?.trimmingCharacters(in: .whitespacesAndNewlines)
-               ?? (String(data: data, encoding: .utf8) ?? "")
+        let body: [String: Any] = [
+            "api_key": key,
+            "query": query,
+            "search_depth": "basic",
+            "max_results": 5,
+            "include_answer": true
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        return req
     }
-    
-    /// Generic OpenAI-compatible chat call for HF Router (supports system messages and response_format).
-    func chat(messages: [HFMessage],
-              hfToken: String,
-              model: String,
-              maxTokens: Int = 512,
-              temperature: Double = 0.5,
-              responseFormat: ResponseFormat? = nil) async throws -> String {
-        let body = HFChatRequest(messages: messages,
-                                 model: model,
-                                 stream: false,
-                                 temperature: temperature,
-                                 max_tokens: maxTokens,
-                                 response_format: responseFormat)
-        var req = URLRequest(url: endpoint)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("Bearer \(hfToken)", forHTTPHeaderField: "Authorization")
-        req.httpBody = try JSONEncoder().encode(body)
 
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        if let http = resp as? HTTPURLResponse, http.statusCode == 413 {
-            throw NSError(domain: "HF", code: 413,
-                          userInfo: [NSLocalizedDescriptionKey: "Image too large for server. I reduced size automatically—please retry. If it persists, try a smaller screenshot."])
+    /// Formats Tavily's answer and the top three results as the text block the planner reads.
+    static func format(_ response: Response) -> String {
+        let lines = (response.results ?? []).prefix(3).map { r in
+            let t = r.title ?? "Untitled"
+            let u = r.url ?? ""
+            let c = (r.content ?? "").prefix(280)
+            return "- \(t)\n  \(u)\n  \(c)"
         }
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let text = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw NSError(domain: "HF", code: (resp as? HTTPURLResponse)?.statusCode ?? -1,
-                          userInfo: [NSLocalizedDescriptionKey: text])
+        if let ans = response.answer, !ans.isEmpty {
+            return "ANSWER:\n\(ans)\n\nSOURCES:\n" + lines.joined(separator: "\n")
         }
-        let decoded = try JSONDecoder().decode(HFChatResponse.self, from: data)
-        return decoded.choices.first?.message?.content?.trimmingCharacters(in: .whitespacesAndNewlines)
-               ?? (String(data: data, encoding: .utf8) ?? "")
+        return lines.joined(separator: "\n")
+    }
+
+    /// Runs a search and returns the formatted result block. Throws on a missing key, HTTP error or bad response.
+    func search(query: String, apiKey: String) async throws -> String {
+        let req = try makeRequest(query: query, apiKey: apiKey)
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse else { throw TavilyClientError.invalidResponse }
+        guard (200..<300).contains(http.statusCode) else { throw TavilyClientError.http(http.statusCode) }
+        guard let decoded = try? JSONDecoder().decode(Response.self, from: data) else {
+            throw TavilyClientError.invalidResponse
+        }
+        return Self.format(decoded)
     }
 }
 
@@ -586,13 +647,11 @@ final class MovioUnityBridge: NSObject {
     let speech = SpeechManager()
     let stt    = SpeechToTextManager()
     let nvidia = NvidiaChatClient()
-    let hf     = HFVLMClient()
 
     // Config
     var nvidiaKey: String = ""
     var tavilyKey: String = ""   // reserved; not used in this minimal bridge
-    var hfToken: String   = ""
-    var hfModel: String   = "Qwen/Qwen2.5-VL-72B-Instruct:nebius"
+    var visionModel: String = NvidiaChatClient.visionModel
 
     // Mood used to decorate prompts and TTS parameters
     var mood: MoodTag = .calm
@@ -621,11 +680,10 @@ final class MovioUnityBridge: NSObject {
     }
 
     // MARK: - Public operations
-    func setConfig(nvidiaKey: String, tavilyKey: String, hfToken: String, hfModel: String?) {
+    func setConfig(nvidiaKey: String, tavilyKey: String, visionModel: String?) {
         self.nvidiaKey = nvidiaKey
         self.tavilyKey = tavilyKey
-        self.hfToken   = hfToken
-        if let m = hfModel, !m.isEmpty { self.hfModel = m }
+        if let m = visionModel, !m.isEmpty { self.visionModel = m }
     }
 
     func setMood(_ m: MoodTag) { self.mood = m }
@@ -741,7 +799,7 @@ final class MovioUnityBridge: NSObject {
         return (res.choices.first?.message?.content ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    // Qwen vision (expects base64 JPEG/PNG string from Unity)
+    // Image question via NVIDIA (expects base64 JPEG/PNG string from Unity)
     func askVision(base64Image: String, prompt: String) {
         Task {
             do {
@@ -750,20 +808,19 @@ final class MovioUnityBridge: NSObject {
                 }
                 let dataURL = "data:image/jpeg;base64," + data.base64EncodedString() // assume JPEG; works for PNG too
                 let system = "Write the final answer as Movio. Start conversational and human — natural contractions and a short opener if it fits. Keep it brief (2–4 sentences), plain text only (no markdown). Then add exactly one line: Fun fact: …"
-                let msgs: [HFMessage] = [
-                    HFMessage(role: "system", content: [HFContentPart(type: "text", text: system, image_url: nil)]),
-                    HFMessage(role: "user", content: [
-                        HFContentPart(type: "text", text: styleBlock(for: mood), image_url: nil),
-                        HFContentPart(type: "text", text: prompt, image_url: nil),
-                        HFContentPart(type: "image_url", text: nil, image_url: HFImageURL(url: dataURL))
+                let msgs: [VisionMessage] = [
+                    VisionMessage(role: "system", content: [VisionContentPart(type: "text", text: system, image_url: nil)]),
+                    VisionMessage(role: "user", content: [
+                        VisionContentPart(type: "text", text: styleBlock(for: mood), image_url: nil),
+                        VisionContentPart(type: "text", text: prompt, image_url: nil),
+                        VisionContentPart(type: "image_url", text: nil, image_url: VisionImageURL(url: dataURL))
                     ])
                 ]
-                let text = try await hf.chat(messages: msgs,
-                                             hfToken: hfToken,
-                                             model: hfModel,
-                                             maxTokens: 512,
-                                             temperature: 0.5,
-                                             responseFormat: nil)
+                let text = try await nvidia.visionChat(messages: msgs,
+                                                       apiKey: nvidiaKey,
+                                                       model: visionModel,
+                                                       maxTokens: 512,
+                                                       temperature: 0.5)
                 let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if answer.isEmpty { self.sendToUnity("answer:qwen-vl:\nSorry — I couldn’t generate an answer.") }
                 else { self.sendToUnity("answer:qwen-vl:\n" + answer) }
@@ -784,13 +841,13 @@ final class MovioUnityBridge: NSObject {
 @_cdecl("movioSetConfig")
 public func movioSetConfig(_ nvidiaKey: UnsafePointer<CChar>?,
                            _ tavilyKey: UnsafePointer<CChar>?,
-                           _ hfToken: UnsafePointer<CChar>?,
-                           _ hfModel: UnsafePointer<CChar>?) {
+                           _ unusedToken: UnsafePointer<CChar>?,
+                           _ visionModel: UnsafePointer<CChar>?) {
     let n = nvidiaKey.flatMap { String(cString: $0) } ?? ""
     let t = tavilyKey.flatMap { String(cString: $0) } ?? ""
-    let h = hfToken.flatMap  { String(cString: $0) } ?? ""
-    let m = hfModel.flatMap  { String(cString: $0) }
-    MovioUnityBridge.shared.setConfig(nvidiaKey: n, tavilyKey: t, hfToken: h, hfModel: m)
+    let m = visionModel.flatMap { String(cString: $0) }
+    // The third argument (formerly a Hugging Face token) is kept for ABI compatibility with existing Unity builds and ignored.
+    MovioUnityBridge.shared.setConfig(nvidiaKey: n, tavilyKey: t, visionModel: m)
 }
 
 @_cdecl("movioSetMood")
@@ -837,13 +894,10 @@ struct ContentView: View {
     private var canSend: Bool {
         if isSending || stt.isListening { return false }
         if hasImageInput {
-            // Qwen-VL hosted path only
-            // Hosted path: require token by provider (HF vs ModelScope). ModelScope token is stored privately.
-            let needsModelScope = hfModel.lowercased().hasSuffix(":modelscope")
-            let tokenOK = needsModelScope
-                ? !modelScopeToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                : !hfToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            return tokenOK && !hfModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            // Require the token for whichever provider serves the vision model.
+            let token = visionModel.lowercased().hasSuffix(":modelscope") ? modelScopeToken : apiKey
+            let tokenOK = !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return tokenOK && !visionModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         } else {
             // Nemotron Lightning text route
             return !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -891,19 +945,18 @@ struct ContentView: View {
     @FocusState private var promptFocused: Bool
     @FocusState private var urlFocused: Bool
 
-    // Hugging Face VLM (Qwen2.5-VL) token and screenshot selection
-    @State private var hfToken: String = ProcessInfo.processInfo.environment["MOVIO_HF_TOKEN"] ?? ""
-    // Provider-qualified HF model for Qwen VL (e.g., ":nebius" suffix)
-    @State private var hfModel: String = "Qwen/Qwen2.5-VL-72B-Instruct:nebius"
+    // Vision model for image questions: NVIDIA Nemotron Super VL (uses the NVIDIA key).
+    // A model name ending in ":modelscope" switches to ModelScope (needs MOVIO_MODELSCOPE_TOKEN).
+    @State private var visionModel: String = NvidiaChatClient.visionModel
     private let modelScopeToken: String = ProcessInfo.processInfo.environment["MOVIO_MODELSCOPE_TOKEN"] ?? ""
     @State private var selectedItem: PhotosPickerItem? = nil
     @State private var selectedImageData: Data? = nil
     @State private var imageURLText: String = ""
     // Shows which engine handled the last turn
-    @State private var activeEngine: String? = nil   // "Nemotron Lightning" or "QWEN Vision Agent"
+    @State private var activeEngine: String? = nil   // "Nemotron Lightning" or "Nemotron Vision"
 
     private let client = NvidiaChatClient()
-    private let hfClient = HFVLMClient()
+    private let tavilyClient = TavilyClient()
 
     // Only show user/assistant bubbles in the UI
     private var visibleMessages: [ChatMessage] {
@@ -930,8 +983,6 @@ struct ContentView: View {
         }
         return nil
     }
-    struct TavilyResult: Codable { let title: String?; let url: String?; let content: String? }
-    struct TavilyResponse: Codable { let answer: String?; let results: [TavilyResult]? }
 
     // Clean special tokens (e.g., <|return|>) and control chars that can confuse parsing
     private func cleanModelText(_ s: String) -> String {
@@ -963,7 +1014,7 @@ struct ContentView: View {
     
     // MARK: - ModelScope (OpenAI-compatible) router for Qwen3-VL
 
-    private func asOpenAIChatMessages(_ msgs: [HFMessage]) -> [[String: Any]] {
+    private func asOpenAIChatMessages(_ msgs: [VisionMessage]) -> [[String: Any]] {
         msgs.map { m in
             let parts: [[String: Any]] = m.content.compactMap { p in
                 switch p.type {
@@ -976,7 +1027,7 @@ struct ContentView: View {
         }
     }
 
-    private func modelScopeChat(messages: [HFMessage],
+    private func modelScopeChat(messages: [VisionMessage],
                                 token: String,
                                 model: String,
                                 maxTokens: Int,
@@ -1005,31 +1056,29 @@ struct ContentView: View {
         return r.choices.first?.message?.content ?? ""
     }
 
-    private func vlmChat(messages: [HFMessage],
+    private func vlmChat(messages: [VisionMessage],
                          model: String,
                          maxTokens: Int,
                          temperature: Double,
                          responseFormat: ResponseFormat?) async throws -> String {
-        // Convention: suffix ":modelscope" selects ModelScope provider (Qwen3-VL)
+        // Routing: suffix ":modelscope" → ModelScope; anything else → NVIDIA
         let parts = model.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: true)
         let bare  = String(parts.first ?? Substring(model))
         let tag   = parts.count > 1 ? String(parts.last!) : ""
         if tag.lowercased() == "modelscope" {
             return try await modelScopeChat(messages: messages,
-                                            token: modelScopeToken,   // <-- use the private constant
+                                            token: modelScopeToken,
                                             model: bare,
                                             maxTokens: maxTokens,
                                             temperature: temperature,
                                             responseFormat: responseFormat)
-        } else {
-            // Default to your Hugging Face path (Qwen2.5-VL etc.)
-            return try await hfClient.chat(messages: messages,
-                                           hfToken: hfToken,
+        }
+        return try await client.visionChat(messages: messages,
+                                           apiKey: apiKey,
                                            model: model,
                                            maxTokens: maxTokens,
                                            temperature: temperature,
                                            responseFormat: responseFormat)
-        }
     }
     
     // MARK: - Direct answer helpers (Nemotron Lightning text path)
@@ -1069,35 +1118,15 @@ struct ContentView: View {
         return nil
     }
 
+    /// Web search for the planner. A failed search returns a short notice instead of results,
+    /// so the answer is composed without web evidence rather than from an error page.
     private func tavilySearch(query: String) async throws -> String {
-        guard let url = URL(string: "https://api.tavily.com/search") else { return "" }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = [
-            "api_key": tavilyKey,
-            "query": query,
-            "search_depth": "basic",
-            "max_results": 5,
-            "include_answer": true
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            return String(data: data, encoding: .utf8) ?? ""
+        do {
+            return try await tavilyClient.search(query: query, apiKey: tavilyKey)
+        } catch {
+            print("Tavily search failed:", error.localizedDescription)
+            return "No search results: web search failed (\(error.localizedDescription))"
         }
-        let decoded = try? JSONDecoder().decode(TavilyResponse.self, from: data)
-        let items = (decoded?.results ?? []).prefix(3)
-        let lines = items.compactMap { r in
-            let t = r.title ?? "Untitled"
-            let u = r.url ?? ""
-            let c = (r.content ?? "").prefix(280)
-            return "- \(t)\n  \(u)\n  \(c)"
-        }
-        if let ans = decoded?.answer, !ans.isEmpty {
-            return "ANSWER:\n\(ans)\n\nSOURCES:\n" + lines.joined(separator: "\n")
-        }
-        return lines.joined(separator: "\n")
     }
 
     var body: some View {
@@ -1118,17 +1147,17 @@ struct ContentView: View {
             if let engine = activeEngine {
                 HStack {
                     Spacer()
-                    Label(engine, systemImage: engine == "QWEN Vision Agent" ? "camera.viewfinder" : "bolt.horizontal.circle")
+                    Label(engine, systemImage: engine == "Nemotron Vision" ? "camera.viewfinder" : "bolt.horizontal.circle")
                         .font(.caption2)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(
-                            Capsule().fill((engine == "QWEN Vision Agent") ? Color.blue.opacity(0.12) : Color.green.opacity(0.12))
+                            Capsule().fill((engine == "Nemotron Vision") ? Color.blue.opacity(0.12) : Color.green.opacity(0.12))
                         )
                         .overlay(
-                            Capsule().stroke((engine == "QWEN Vision Agent") ? Color.blue.opacity(0.6) : Color.green.opacity(0.6), lineWidth: 0.8)
+                            Capsule().stroke((engine == "Nemotron Vision") ? Color.blue.opacity(0.6) : Color.green.opacity(0.6), lineWidth: 0.8)
                         )
-                        .foregroundStyle((engine == "QWEN Vision Agent") ? .blue : .green)
+                        .foregroundStyle((engine == "Nemotron Vision") ? .blue : .green)
                 }
             }
             
@@ -1448,6 +1477,8 @@ struct ContentView: View {
     }
 
     private func answerFromSearchResult(_ result: String) -> String? {
+        // A failed search has no answer to extract.
+        if result.hasPrefix("No search results:") { return nil }
         // If Tavily provided an ANSWER section, prefer that.
         if let mark = result.range(of: "ANSWER:", options: .caseInsensitive) {
             let tail = result[mark.upperBound...]
@@ -1702,7 +1733,7 @@ struct ContentView: View {
     }
 
     /// Build a short plain-text transcript of recent turns (user/assistant),
-    /// so Qwen can share context with Nemotron Lightning across turns. Images are summarized by text anyway.
+    /// so the vision model can share context with Nemotron Lightning across turns. Images are summarized by text anyway.
     private func recentTextContext(maxChars: Int = 2000, maxMessages: Int = 12) -> String {
         let convo = messages.filter { $0.role != "system" }.suffix(maxMessages)
         var out = ""
@@ -1716,89 +1747,80 @@ struct ContentView: View {
         return out.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Ask Qwen to plan next step from image+text. Returns parsed action.
-    private func qwenPlan(imageData: Data, mime: String, userText: String) async throws -> VisionAction? {
-        let planSystem = """
-        You are Movio-Vision. Use the IMAGE and the user's text.
-        Return exactly ONE JSON object on a single line with no extra text.
-        Allowed actions:
-        - {"action":"search_web","query":"..."}
-        - {"action":"final","answer":"..."}
-        - {"action":"ask_user","question":"..."}
-        Rules: plain JSON only; keep queries short and specific.
-        """
-        // Include recent text-only context so Qwen can maintain continuity
+    /// Ask the vision model to plan next step from image+text. Returns parsed action.
+    private func visionPlan(imageData: Data, mime: String, userText: String) async throws -> VisionAction? {
+        let planSystem = VisionPrompts.plan
+        // Include recent text-only context so the vision model can maintain continuity
         let ctxText = recentTextContext()
-        var msgs: [HFMessage] = [HFMessage(role: "system", content: [HFContentPart(type: "text", text: planSystem, image_url: nil)])]
+        var msgs: [VisionMessage] = [VisionMessage(role: "system", content: [VisionContentPart(type: "text", text: planSystem, image_url: nil)])]
         if !ctxText.isEmpty {
-            msgs.append(HFMessage(role: "system", content: [HFContentPart(type: "text", text: "CONTEXT (prior turns):\n\(ctxText)", image_url: nil)]))
+            msgs.append(VisionMessage(role: "system", content: [VisionContentPart(type: "text", text: "CONTEXT (prior turns):\n\(ctxText)", image_url: nil)]))
         }
         let dataURL = "data:\(mime);base64," + imageData.base64EncodedString()
-        let usr = HFMessage(role: "user", content: [
-            HFContentPart(type: "text", text: userText, image_url: nil),
-            HFContentPart(type: "image_url", text: nil, image_url: HFImageURL(url: dataURL))
+        let usr = VisionMessage(role: "user", content: [
+            VisionContentPart(type: "text", text: userText, image_url: nil),
+            VisionContentPart(type: "image_url", text: nil, image_url: VisionImageURL(url: dataURL))
         ])
         let text = try await vlmChat(messages: msgs + [usr],
-                                     model: hfModel,
-                                     maxTokens: 192,
+                                     model: visionModel,
+                                     maxTokens: VisionPrompts.planMaxTokens,
                                      temperature: 0.2,
                                      responseFormat: ResponseFormat(type: "json_object"))
         return decodeVisionAction(from: text)
     }
 
-    /// Ask Qwen to write the final Movio answer (plain text), optionally using a web result.
-    private func qwenFinalize(imageData: Data, mime: String, userText: String, searchBlock: String?) async throws -> String {
-        let finalSystem = """
-        Write the final answer as Movio. Start conversational and human — natural contractions, short opener if it fits (Yeah—, Oh totally—). Keep it brief (2–4 sentences) unless the user asked for depth. Use plain text only (no markdown). Then add exactly one line: "Fun fact: …". If a web result is provided, base facts on it. Optionally include up to 3 short Sources lines like "- Title — URL".
-        """
-        var msgs: [HFMessage] = [
-            HFMessage(role: "system", content: [HFContentPart(type: "text", text: finalSystem, image_url: nil)])
+    /// Ask the vision model to write the final Movio answer (plain text), optionally using a web result.
+    private func visionFinalize(imageData: Data, mime: String, userText: String, searchBlock: String?) async throws -> String {
+        let finalSystem = VisionPrompts.finalAnswer
+        var msgs: [VisionMessage] = [
+            VisionMessage(role: "system", content: [VisionContentPart(type: "text", text: finalSystem, image_url: nil)])
         ]
         let ctxText = recentTextContext()
         if !ctxText.isEmpty {
-            msgs.append(HFMessage(role: "system", content: [HFContentPart(type: "text", text: "CONTEXT (prior turns):\n\(ctxText)", image_url: nil)]))
+            msgs.append(VisionMessage(role: "system", content: [VisionContentPart(type: "text", text: "CONTEXT (prior turns):\n\(ctxText)", image_url: nil)]))
         }
         if let block = searchBlock {
-            msgs.append(HFMessage(role: "system", content: [HFContentPart(type: "text", text: "search_web result:\n\(block)", image_url: nil)]))
+            msgs.append(VisionMessage(role: "system", content: [VisionContentPart(type: "text", text: "search_web result:\n\(block)", image_url: nil)]))
         }
         let dataURL = "data:\(mime);base64," + imageData.base64EncodedString()
         // Order: style block first, then user text, then image
-        msgs.append(HFMessage(role: "user", content: [
-            HFContentPart(type: "text", text: styleBlock(for: selectedMood), image_url: nil),
-            HFContentPart(type: "text", text: userText, image_url: nil),
-            HFContentPart(type: "image_url", text: nil, image_url: HFImageURL(url: dataURL))
+        msgs.append(VisionMessage(role: "user", content: [
+            VisionContentPart(type: "text", text: styleBlock(for: selectedMood), image_url: nil),
+            VisionContentPart(type: "text", text: userText, image_url: nil),
+            VisionContentPart(type: "image_url", text: nil, image_url: VisionImageURL(url: dataURL))
         ]))
         // DIAGNOSTIC
         if let user = msgs.last {
             let joined = user.content.compactMap { $0.text }.joined(separator: " | ")
-            print("QWEN DECORATED USER ORDER:", joined.prefix(240))
+            print("VISION DECORATED USER ORDER:", joined.prefix(240))
         }
+        // Plain-text answer: no JSON response format here (planning uses JSON, the answer does not).
         let text = try await vlmChat(messages: msgs,
-                                     model: hfModel,
-                                     maxTokens: 192,
+                                     model: visionModel,
+                                     maxTokens: VisionPrompts.finalAnswerMaxTokens,
                                      temperature: 0.2,
-                                     responseFormat: ResponseFormat(type: "json_object"))
+                                     responseFormat: nil)
         return text
     }
 
-    /// Full Qwen agentic loop: plan -> (optional search) -> finalize.
+    /// Full vision agent loop: plan -> (optional search) -> finalize.
     @MainActor
-    private func runQwenAgent(imageData: Data, mime: String, userText: String) async {
+    private func runVisionAgent(imageData: Data, mime: String, userText: String) async {
         do {
-            guard let action = try await qwenPlan(imageData: imageData, mime: mime, userText: userText) else {
-                errorText = "Could not parse Qwen plan."
+            guard let action = try await visionPlan(imageData: imageData, mime: mime, userText: userText) else {
+                errorText = "Could not read the image plan. Please retry."
                 return
             }
             switch action.action {
             case "search_web":
                 let q = action.query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let result = try await tavilySearch(query: q)
-                let final = try await qwenFinalize(imageData: imageData, mime: mime, userText: userText, searchBlock: result)
+                let final = try await visionFinalize(imageData: imageData, mime: mime, userText: userText, searchBlock: result)
                 let toned = await applyMovioTone(final, mood: selectedMood)
                 showAndSpeak(toned)
             case "final":
                 // Even if the plan returned an answer, re-compose with tone-aware finalize so the style block is applied.
-                let final = try await qwenFinalize(imageData: imageData, mime: mime, userText: userText, searchBlock: nil)
+                let final = try await visionFinalize(imageData: imageData, mime: mime, userText: userText, searchBlock: nil)
                 let toned = await applyMovioTone(final, mood: selectedMood)
                 showAndSpeak(toned)
             case "ask_user":
@@ -1829,7 +1851,7 @@ struct ContentView: View {
         // Print tone diagnostics for research
         print("Mood:", selectedMood.rawValue)
 
-        // If a screenshot is attached, use the QWEN Vision Agent path
+        // If a screenshot is attached, use the Nemotron Vision path
         if let imageData = selectedImageData {
             let promptToUse = trimmed.isEmpty ? "Describe this image in one or two sentences, focusing on film/theatre-relevant details." : trimmed
 
@@ -1842,12 +1864,12 @@ struct ContentView: View {
             print("Vision upload bytes:", payloadData.count)
 
             // Badge + sending state
-            activeEngine = "QWEN Vision Agent"
+            activeEngine = "Nemotron Vision"
             isSending = true
             defer { isSending = false }
 
           
-            await runQwenAgent(imageData: payloadData, mime: payloadMime, userText: promptToUse)
+            await runVisionAgent(imageData: payloadData, mime: payloadMime, userText: promptToUse)
             
             // Auto-clear screenshot selection after a vision turn
             await MainActor.run {
@@ -1857,7 +1879,7 @@ struct ContentView: View {
             return
         }
 
-        // If an Image URL is provided (and no screenshot), use the same QWEN Vision Agent path
+        // If an Image URL is provided (and no screenshot), use the same Nemotron Vision path
         if selectedImageData == nil, !imageURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let promptToUse = trimmed.isEmpty ? "Describe this image in one or two sentences, focusing on film/theatre-relevant details." : trimmed
             // Show the user's message for consistency
@@ -1866,15 +1888,15 @@ struct ContentView: View {
 
             // Fetch & normalize the image
             isSending = true
-            activeEngine = "QWEN Vision Agent"
+            activeEngine = "Nemotron Vision"
             defer { isSending = false }
             do {
                 let (raw, _) = try await fetchImageFromURL(imageURLText)
                 let (payloadData, payloadMime) = optimizedPayload(for: raw)
                 print("Vision payload bytes (from URL):", payloadData.count)
-                activeEngine = "QWEN Vision Agent"
+                activeEngine = "Nemotron Vision"
                 
-                await runQwenAgent(imageData: payloadData, mime: payloadMime, userText: promptToUse)
+                await runVisionAgent(imageData: payloadData, mime: payloadMime, userText: promptToUse)
                 
                 await MainActor.run {
                     // Clear URL after a vision turn
