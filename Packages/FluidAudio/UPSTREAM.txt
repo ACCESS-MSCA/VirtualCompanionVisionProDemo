@@ -1,0 +1,6 @@
+FluidInference/FluidAudio v0.18.3
+https://github.com/FluidInference/FluidAudio
+Commit c8b41f98eae668794dd0083bbe028fe7e6585051
+Sources and ThirdPartyLicenses copied unchanged from this release.
+Local Package.swift omits CLI/tests and the non-visionOS NemoTextProcessing binary.
+Only TTS is enabled; upstream ASR/VAD shared code remains for source compatibility.

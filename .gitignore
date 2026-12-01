@@ -19,8 +19,7 @@ DerivedData/
 *.tmp
 
 # Swift Package Manager
-/.build/
-/Packages/
+.build/
 /Package.resolved
 
 # CocoaPods
@@ -52,3 +51,14 @@ fastlane/test_output
 *.orig
 *.zip
 .swiftpm/xcode/xcuserdata/
+
+.env
+ModelCache/
+graphify-out/
+
+# Local configuration and tooling
+.env.*
+AGENTS.md
+RTK.md
+.codex/
+.agents/

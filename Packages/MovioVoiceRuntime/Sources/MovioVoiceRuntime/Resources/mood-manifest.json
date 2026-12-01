@@ -1,0 +1,15 @@
+{
+  "repository": "masahiroid/roberta-base-go_emotions-coreml",
+  "revision": "ab958ae95554b60243238ec5880baa63b3b66d44",
+  "files": {
+    "model.mlpackage/Manifest.json": "f3222c3e7bd186a68393ed59c8509e6121aa8a8e45d95bc6b073fd38b010ac28",
+    "model.mlpackage/Data/com.apple.CoreML/model.mlmodel": "0e967ee35ac86db1d91c00690f86666790706d1f13fcedfa4f8129e1a1d88942",
+    "model.mlpackage/Data/com.apple.CoreML/weights/weight.bin": "0a22d071b100386febefeee51243a386588874de3db84fa9a66bb2352dfce1cb",
+    "config.json": "cbd4d171f1e76e8d673bbc15b13da4a00ed4393f083e67c3092725ed7c24f3fa",
+    "vocab.json": "ed19656ea1707df69134c4af35c8ceda2cc9860bf2c3495026153a133670ab5e",
+    "merges.txt": "1ce1664773c50f3e0cc8842619a93edc4624525b728b188a9e0be33b7726adc5",
+    "LICENSE": "b96472c26654c10d3fdbcb1f469d34d5a42085b25d7e414670601306615e71e3",
+    "CODE_LICENSE": "3adcd53570febb52d1b737a3b8dbd005b60e802c1b3ea9294f4a0877db47b798",
+    "provenance.json": "2cc59d6ee3f6cafa0f31b8948c0ffff31cfc1526010e6f47e110769ba8ca7bb5"
+  }
+}

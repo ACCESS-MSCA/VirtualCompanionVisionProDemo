@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1060" viewBox="0 0 1920 1060" role="img" aria-labelledby="title desc">
+<title id="title">Movio V0.3 conversational pipeline</title>
+<desc id="desc">Swift controls Nemotron Lightning and four tools, including Super VL frame inspection. The side panel shows the system instructions and tool examples. Every turn requires an image, inspected only on demand.</desc>
+<rect width="1920" height="1060" fill="#f6f7fa"/><text x="60.0" y="65.0" font-family="Helvetica,Arial,sans-serif" font-size="46.0" font-weight="700" fill="#263343">Movio V0.3</text>
+<text x="60.0" y="107.0" font-family="Helvetica,Arial,sans-serif" font-size="25.0" font-weight="400" fill="#263343">Swift controls the turn, tools and image upload.</text>
+<rect x="420.0" y="156.0" width="520.0" height="110.0" rx="16" fill="#e4eaf3"/>
+<text x="444.0" y="194.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Required text + image</text>
+<text x="444.0" y="228.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Screenshot now · stream capture later</text>
+<text x="444.0" y="257.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Keep the frozen image on device by default</text>
+<rect x="420.0" y="322.0" width="520.0" height="110.0" rx="16" fill="#dceee9"/>
+<text x="444.0" y="360.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Swift harness + orchestrator</text>
+<text x="444.0" y="394.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Validate inputs and tool proposals</text>
+<text x="444.0" y="423.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Own execution, budgets and cancellation</text>
+<rect x="60.0" y="535.0" width="500.0" height="130.0" rx="16" fill="#e9e0f6"/>
+<text x="84.0" y="573.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Nemotron Lightning  /  NVIDIA</text>
+<text x="84.0" y="607.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Text, frame metadata and tool evidence</text>
+<text x="84.0" y="636.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Proposes tools or returns final text</text>
+<rect x="620.0" y="535.0" width="645.0" height="190.0" rx="16" fill="#e0ebf7"/>
+<text x="644.0" y="573.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Tools Swift executes</text>
+<text x="644.0" y="607.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Local play knowledge · search sourced excerpts</text>
+<text x="644.0" y="636.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Tavily web search · after local lookup</text>
+<text x="644.0" y="665.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Frame inspection · Super VL receives pixels on demand</text>
+<text x="644.0" y="694.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">GoEmotions · local, once per automatic prompt</text>
+<rect x="420.0" y="844.0" width="520.0" height="130.0" rx="16" fill="#dceee9"/>
+<text x="444.0" y="882.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Output: final text + user mood</text>
+<text x="444.0" y="916.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">App: Kokoro / Apple speech fallback</text>
+<text x="444.0" y="945.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">macOS CLI: JSON with evidence and trace</text>
+<polyline points="680.0,266.0 680.0,322.0" fill="none" stroke="#738095" stroke-width="2.5"/>
+<polygon points="680.0,322.0 674.345448056554,310.2941876694152 685.654551943446,310.2941876694152" fill="#738095"/>
+<polyline points="455.0,432.0 455.0,495.0 292.0,495.0 292.0,535.0" fill="none" stroke="#738095" stroke-width="2.5"/>
+<polygon points="292.0,535.0 286.345448056554,523.2941876694152 297.654551943446,523.2941876694152" fill="#738095"/>
+<polyline points="318.0,535.0 318.0,510.0 483.0,510.0 483.0,432.0" fill="none" stroke="#738095" stroke-width="2.5"/>
+<polygon points="483.0,432.0 488.654551943446,443.7058123305848 477.345448056554,443.7058123305848" fill="#738095"/>
+<polyline points="865.0,432.0 865.0,495.0 935.0,495.0 935.0,535.0" fill="none" stroke="#738095" stroke-width="2.5"/>
+<polygon points="935.0,535.0 929.345448056554,523.2941876694152 940.654551943446,523.2941876694152" fill="#738095"/>
+<polyline points="966.0,535.0 966.0,480.0 895.0,480.0 895.0,432.0" fill="none" stroke="#738095" stroke-width="2.5"/>
+<polygon points="895.0,432.0 900.654551943446,443.7058123305848 889.345448056554,443.7058123305848" fill="#738095"/>
+<polyline points="680.0,432.0 680.0,465.0 584.0,465.0 584.0,803.0 680.0,803.0 680.0,844.0" fill="none" stroke="#738095" stroke-width="2.5"/>
+<polygon points="680.0,844.0 674.345448056554,832.2941876694152 685.654551943446,832.2941876694152" fill="#738095"/>
+<text x="710.0" y="811.0" font-family="Helvetica,Arial,sans-serif" font-size="21.0" font-weight="400" fill="#263343">final answer + local mood</text>
+<rect x="1318.0" y="156.0" width="550.0" height="818.0" rx="16" fill="#f0eaf8"/>
+<text x="1342.0" y="194.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Harness reference</text>
+<text x="1344.0" y="246.0" font-family="Helvetica,Arial,sans-serif" font-size="25.0" font-weight="700" fill="#263343">System instructions · summary</text>
+<text x="1344.0" y="282.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Movio is a film and theatre companion.</text>
+<text x="1344.0" y="315.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Answer warmly and ground production facts.</text>
+<text x="1344.0" y="348.0" font-family="Helvetica,Arial,sans-serif" font-size="22.0" font-weight="400" fill="#263343">Local knowledge first. Inspect only when needed.</text>
+<text x="1344.0" y="418.0" font-family="Helvetica,Arial,sans-serif" font-size="25.0" font-weight="700" fill="#263343">Available tools and example arguments</text>
+<text x="1344.0" y="473.0" font-family="Helvetica,Arial,sans-serif" font-size="23.0" font-weight="700" fill="#263343">search_play_knowledge</text>
+<text x="1344.0" y="505.0" font-family="Helvetica,Arial,sans-serif" font-size="21.0" font-weight="400" fill="#263343">{"query":"author","max_results":3}</text>
+<text x="1344.0" y="573.0" font-family="Helvetica,Arial,sans-serif" font-size="23.0" font-weight="700" fill="#263343">search_web</text>
+<text x="1344.0" y="605.0" font-family="Helvetica,Arial,sans-serif" font-size="21.0" font-weight="400" fill="#263343">{"query":"production venue and dates"}</text>
+<text x="1344.0" y="673.0" font-family="Helvetica,Arial,sans-serif" font-size="23.0" font-weight="700" fill="#263343">inspect_current_frame</text>
+<text x="1344.0" y="705.0" font-family="Helvetica,Arial,sans-serif" font-size="21.0" font-weight="400" fill="#263343">{"question":"What is visible on the left?"}</text>
+<text x="1344.0" y="773.0" font-family="Helvetica,Arial,sans-serif" font-size="23.0" font-weight="700" fill="#263343">classify_user_mood</text>
+<text x="1344.0" y="805.0" font-family="Helvetica,Arial,sans-serif" font-size="21.0" font-weight="400" fill="#263343">{}  ·  uses the actual prompt and caches the result</text>
+<text x="1344.0" y="925.0" font-family="Helvetica,Arial,sans-serif" font-size="21.0" font-weight="400" fill="#263343">Full runtime prompt is linked in PIPELINE.md.</text>
+</svg>

@@ -1,0 +1,12 @@
+{
+  "playID": "sample-play",
+  "productionID": "sample-production",
+  "title": "Unconfigured play (sample)",
+  "production": "No actual production has been configured",
+  "contentVersion": "sample-0.3.0",
+  "sample": true,
+  "coverage": "Format demonstration only. No real author, cast, plot, venue or schedule is provided.",
+  "sections": [
+    {"id": "sample.notice", "text": "This is sample content. Replace this file with sourced information about the selected play before factual use.", "source": null, "spoiler": false}
+  ]
+}

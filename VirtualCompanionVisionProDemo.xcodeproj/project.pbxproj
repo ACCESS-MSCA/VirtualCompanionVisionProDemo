@@ -7,7 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		E701B1E82EDF6A1600C6B962 /* RealityKitContent in Frameworks */ = {isa = PBXBuildFile; productRef = E701B1E72EDF6A1600C6B962 /* RealityKitContent */; };
+		90C000000000000000000002 = {isa = PBXBuildFile; productRef = 90B000000000000000000002; };
+		90C000000000000000000001 = {isa = PBXBuildFile; productRef = 90B000000000000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -22,7 +23,6 @@
 
 /* Begin PBXFileReference section */
 		E701B1E22EDF6A1600C6B962 /* VirtualCompanionVisionProDemo.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VirtualCompanionVisionProDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		E701B1E62EDF6A1600C6B962 /* RealityKitContent */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = RealityKitContent; sourceTree = "<group>"; };
 		E701B1F62EDF6A1600C6B962 /* VirtualCompanionVisionProDemoTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VirtualCompanionVisionProDemoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -57,7 +57,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				E701B1E82EDF6A1600C6B962 /* RealityKitContent in Frameworks */,
+				90C000000000000000000002,
+				90C000000000000000000001,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -75,7 +76,6 @@
 			isa = PBXGroup;
 			children = (
 				E701B1E42EDF6A1600C6B962 /* VirtualCompanionVisionProDemo */,
-				E701B1E52EDF6A1600C6B962 /* Packages */,
 				E701B1F92EDF6A1600C6B962 /* VirtualCompanionVisionProDemoTests */,
 				E701B1E32EDF6A1600C6B962 /* Products */,
 			);
@@ -88,14 +88,6 @@
 				E701B1F62EDF6A1600C6B962 /* VirtualCompanionVisionProDemoTests.xctest */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		E701B1E52EDF6A1600C6B962 /* Packages */ = {
-			isa = PBXGroup;
-			children = (
-				E701B1E62EDF6A1600C6B962 /* RealityKitContent */,
-			);
-			path = Packages;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -118,7 +110,8 @@
 			);
 			name = VirtualCompanionVisionProDemo;
 			packageProductDependencies = (
-				E701B1E72EDF6A1600C6B962 /* RealityKitContent */,
+				90B000000000000000000002,
+				90B000000000000000000001,
 			);
 			productName = VirtualCompanionVisionProDemo;
 			productReference = E701B1E22EDF6A1600C6B962 /* VirtualCompanionVisionProDemo.app */;
@@ -177,6 +170,10 @@
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E701B1E32EDF6A1600C6B962 /* Products */;
+			packageReferences = (
+				90A000000000000000000002,
+				90A000000000000000000001,
+			);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -244,8 +241,9 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo;
+				MARKETING_VERSION = 0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo.v03;
+				INFOPLIST_KEY_CFBundleDisplayName = "Movio V0.3";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
@@ -273,8 +271,9 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo;
+				MARKETING_VERSION = 0.3;
+				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo.v03;
+				INFOPLIST_KEY_CFBundleDisplayName = "Movio V0.3";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
@@ -416,7 +415,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = AN5WH7DV9L;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -439,7 +438,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = AN5WH7DV9L;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -486,11 +485,11 @@
 		};
 /* End XCConfigurationList section */
 
+		90A000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/MovioAgent; };
+		90A000000000000000000002 = {isa = XCLocalSwiftPackageReference; relativePath = Packages/MovioVoiceRuntime; };
 /* Begin XCSwiftPackageProductDependency section */
-		E701B1E72EDF6A1600C6B962 /* RealityKitContent */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = RealityKitContent;
-		};
+		90B000000000000000000002 = {isa = XCSwiftPackageProductDependency; package = 90A000000000000000000002; productName = MovioVoiceRuntime; };
+		90B000000000000000000001 = {isa = XCSwiftPackageProductDependency; package = 90A000000000000000000001; productName = MovioAgent; };
 /* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = E701B1DA2EDF6A1600C6B962 /* Project object */;

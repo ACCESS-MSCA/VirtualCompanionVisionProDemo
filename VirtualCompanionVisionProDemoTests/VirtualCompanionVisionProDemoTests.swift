@@ -515,6 +515,6 @@ struct LiveServiceTests {
 struct MoodTests {
 
     @Test func sixMoodsAreAvailable() {
-        #expect(MoodTag.allCases.map(\.rawValue) == ["happy", "calm", "sad", "crying", "angry", "anxious"])
+        #expect(UnityMood.allCases.map(\.rawValue) == ["happy", "calm", "sad", "crying", "angry", "anxious"])
     }
 }
