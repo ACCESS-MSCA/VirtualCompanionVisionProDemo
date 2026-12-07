@@ -1,6 +1,6 @@
 # Replaceable local play file
 
-Edit `Packages/MovioAgent/Sources/MovioAgent/Resources/play.json`, then rebuild. SwiftPM bundles this single selected play with V0.3. No model-provided path, URL, or production selector is accepted by retrieval. Do not place private records or credentials in this file: excerpts may be transmitted to NVIDIA.
+Edit `Packages/MovioAgent/Sources/MovioAgent/Resources/play.json`, then rebuild. SwiftPM bundles this single selected play with V0.2. No model-provided path, URL, or production selector is accepted by retrieval. Do not place private records or credentials in this file: excerpts may be transmitted to NVIDIA.
 
 Required top-level JSON fields:
 

@@ -28,7 +28,7 @@ actor Script {
     static func main() async throws {
         let args = CommandLine.arguments
         guard let rootIndex = args.firstIndex(of: "--root"), args.count > rootIndex + 1 else {
-            print("Usage: movio-agent-check --root /absolute/SwiftOnly-V0.3 [--live | --smoke]"); return
+            print("Usage: movio-agent-check --root /absolute/path/to/VirtualCompanionVisionProDemo [--live | --smoke]"); return
         }
         let root = URL(fileURLWithPath: args[rootIndex + 1])
         let live = args.contains("--live") || args.contains("--smoke")

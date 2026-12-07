@@ -900,7 +900,7 @@ struct ContentView: View {
         return nil
     }
 
-    // MARK: - V0.3 Swift harness and Nemotron orchestration
+    // MARK: - V0.2 Swift harness and Nemotron orchestration
     @MainActor
     private func send() async {
         guard !isSending else { return }

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1060" viewBox="0 0 1920 1060" role="img" aria-labelledby="title desc">
-<title id="title">Movio V0.3 conversational pipeline</title>
+<title id="title">Movio V0.2 conversational pipeline</title>
 <desc id="desc">Swift controls Nemotron Lightning and four tools, including Super VL frame inspection. The side panel shows the system instructions and tool examples. Every turn requires an image, inspected only on demand.</desc>
-<rect width="1920" height="1060" fill="#f6f7fa"/><text x="60.0" y="65.0" font-family="Helvetica,Arial,sans-serif" font-size="46.0" font-weight="700" fill="#263343">Movio V0.3</text>
+<rect width="1920" height="1060" fill="#f6f7fa"/><text x="60.0" y="65.0" font-family="Helvetica,Arial,sans-serif" font-size="46.0" font-weight="700" fill="#263343">Movio V0.2</text>
 <text x="60.0" y="107.0" font-family="Helvetica,Arial,sans-serif" font-size="25.0" font-weight="400" fill="#263343">Swift controls the turn, tools and image upload.</text>
 <rect x="420.0" y="156.0" width="520.0" height="110.0" rx="16" fill="#e4eaf3"/>
 <text x="444.0" y="194.0" font-family="Helvetica,Arial,sans-serif" font-size="28.0" font-weight="700" fill="#263343">Required text + image</text>

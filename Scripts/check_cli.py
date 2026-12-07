@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 binary = sys.argv[1] if len(sys.argv) > 1 else str(root / 'Packages/MovioCLI/.build/debug/movio')
-image = str(root / 'Documentation/movio-v03-pipeline.png')
+image = str(root / 'Documentation/movio-v02-pipeline.png')
 base = ['--image', image, '--prompt', 'Who wrote this play?', '--demo',
         '--knowledge', str(root / 'Evaluation/play-fixture.json')]
 def invoke(args):

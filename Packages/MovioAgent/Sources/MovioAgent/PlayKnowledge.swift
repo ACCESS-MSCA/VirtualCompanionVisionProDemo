@@ -63,6 +63,6 @@ public struct PlayKnowledge: Codable, Sendable {
 public enum RuntimePrompt {
     public static var text: String {
         // Missing resources are a packaging error, not a reason to silently weaken agent policy.
-        try! String(contentsOf: Bundle.module.url(forResource: "movio-system-v0.3", withExtension: "txt")!, encoding: .utf8)
+        try! String(contentsOf: Bundle.module.url(forResource: "movio-system-v0.2", withExtension: "txt")!, encoding: .utf8)
     }
 }

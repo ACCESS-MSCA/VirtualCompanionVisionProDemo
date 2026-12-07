@@ -18,7 +18,7 @@ func color(_ hex: String) -> CGColor {
 func escape(_ s: String) -> String { s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;") }
 var svg = """
 <svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1060" viewBox="0 0 1920 1060" role="img" aria-labelledby="title desc">
-<title id="title">Movio V0.3 conversational pipeline</title>
+<title id="title">Movio V0.2 conversational pipeline</title>
 <desc id="desc">Swift controls Nemotron Lightning and four tools, including Super VL frame inspection. The side panel shows the system instructions and tool examples. Every turn requires an image, inspected only on demand.</desc>
 <rect width="1920" height="1060" fill="#f6f7fa"/>
 """
@@ -56,7 +56,7 @@ func node(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ fill: String
     text(title,x+24,y+38,28,bold:true)
     for (i, value) in lines.enumerated() { text(value,x+24,y+72+CGFloat(i)*29,22) }
 }
-text("Movio V0.3",60,65,46,bold:true)
+text("Movio V0.2",60,65,46,bold:true)
 text("Swift controls the turn, tools and image upload.",60,107,25)
 
 node(420,156,520,110,"e4eaf3","Required text + image",["Screenshot now · stream capture later","Keep the frozen image on device by default"])
@@ -89,9 +89,9 @@ text("classify_user_mood",1344,773,23,bold:true)
 text("{}  ·  uses the actual prompt and caches the result",1344,805,21)
 text("Full runtime prompt is linked in PIPELINE.md.",1344,925,21)
 svg += "</svg>\n"
-try svg.write(to: output.appendingPathComponent("movio-v03-pipeline.svg"), atomically: true, encoding: .utf8)
+try svg.write(to: output.appendingPathComponent("movio-v02-pipeline.svg"), atomically: true, encoding: .utf8)
 let image = context.makeImage()!
-let destination = CGImageDestinationCreateWithURL(output.appendingPathComponent("movio-v03-pipeline.png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
+let destination = CGImageDestinationCreateWithURL(output.appendingPathComponent("movio-v02-pipeline.png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
 CGImageDestinationAddImage(destination,image,nil)
 precondition(CGImageDestinationFinalize(destination))
 print("Generated pipeline SVG and PNG in \(output.path)")

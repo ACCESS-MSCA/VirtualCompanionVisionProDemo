@@ -30,7 +30,7 @@ private actor DemoModel {
         let args = Array(CommandLine.arguments.dropFirst())
         if args.contains("--help") || args.isEmpty {
             print("""
-            Movio V0.3 — Swift harness → Swift orchestrator → Nemotron
+            Movio V0.2 — Swift harness → Swift orchestrator → Nemotron
             movio --image screenshot.png --prompt "Who wrote this play?" [--knowledge play.json]
                   [--mood auto|off|neutral|happy|calm|sad|crying|angry|anxious] [--prepare-mood-model] [--demo]
             Every turn requires a valid image. Pixels are sent only if Nemotron requests inspection.

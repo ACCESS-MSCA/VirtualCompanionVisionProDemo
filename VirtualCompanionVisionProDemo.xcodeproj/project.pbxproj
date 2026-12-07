@@ -241,9 +241,9 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3;
-				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo.v03;
-				INFOPLIST_KEY_CFBundleDisplayName = "Movio V0.3";
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo.v02;
+				INFOPLIST_KEY_CFBundleDisplayName = "Movio V0.2";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
@@ -271,9 +271,9 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.3;
-				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo.v03;
-				INFOPLIST_KEY_CFBundleDisplayName = "Movio V0.3";
+				MARKETING_VERSION = 0.2;
+				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemo.v02;
+				INFOPLIST_KEY_CFBundleDisplayName = "Movio V0.2";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "xros xrsimulator";
@@ -415,7 +415,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = AN5WH7DV9L;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.3;
+				MARKETING_VERSION = 0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;
@@ -438,7 +438,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = AN5WH7DV9L;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 0.3;
+				MARKETING_VERSION = 0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = eu.AccessResearch.VirtualCompanionVisionProDemoTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = NO;

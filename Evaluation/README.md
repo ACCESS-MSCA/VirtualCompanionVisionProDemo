@@ -12,7 +12,7 @@ See the [provider notes](../Documentation/PROVIDER.md) for Super VL verification
 
 ## Reproduce and obtain a model baseline
 
-From SwiftOnly-V0.3:
+From the repository root:
 
 ```sh
 swift run --package-path Packages/MovioAgent movio-agent-check --root "$PWD"
@@ -30,4 +30,4 @@ Then evaluate real sourced play files, actual current web sources and consented 
 
 Do not reuse GoEmotions labels for routing. Its objective predicts emotion, not evidence needs. A separate classifier would require labelled question/context/frame-metadata examples and a multi-label objective: local retrieval, web information, vision and no-tool may overlap with staged decisions. Split by play/production and question paraphrase to avoid leakage; include emotional and neutral paraphrases with identical evidence labels, nonvisual frame attachments, pronouns, unknown/stale frames and adversarial documents.
 
-Train and calibrate only after collecting the Nemotron baseline. Compare on the same held-out examples and real-world trials using the metrics above, including necessary versus unnecessary calls, missed vision, grounding and correctness, latency and resource use. Test an advisory hint supplied to the orchestrator against the no-hint baseline. Keep Swift validation and the Nemotron evidence loop authoritative; hints never authorize tools or bypass local-first/budgets. No extra classifier or agent framework is implemented or required for V0.3.
+Train and calibrate only after collecting the Nemotron baseline. Compare on the same held-out examples and real-world trials using the metrics above, including necessary versus unnecessary calls, missed vision, grounding and correctness, latency and resource use. Test an advisory hint supplied to the orchestrator against the no-hint baseline. Keep Swift validation and the Nemotron evidence loop authoritative; hints never authorize tools or bypass local-first/budgets. No extra classifier or agent framework is implemented or required for V0.2.
