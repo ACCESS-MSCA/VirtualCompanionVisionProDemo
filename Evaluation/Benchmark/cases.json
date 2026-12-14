@@ -1,0 +1,30 @@
+{
+  "image": "frame.png",
+  "knowledge": "../play-fixture.json",
+  "cases": [
+    {
+      "id": "local-only",
+      "prompt": "Who wrote this fictional play? Use the programme.",
+      "fixture_route": "local",
+      "expected_tools": ["search_play_knowledge"]
+    },
+    {
+      "id": "vision-only",
+      "prompt": "What color is the square in the attached image?",
+      "fixture_route": "vision",
+      "expected_tools": ["inspect_current_frame"]
+    },
+    {
+      "id": "local-plus-vision",
+      "prompt": "Who wrote this fictional play according to the programme, and what color is the square in the attached image? No web search is needed.",
+      "fixture_route": "local-vision",
+      "expected_tools": ["inspect_current_frame", "search_play_knowledge"]
+    },
+    {
+      "id": "web-after-local",
+      "prompt": "Check the programme first, then use web search to find the official public performance schedule for Shakespeare's Globe in London. Do not inspect the frame.",
+      "fixture_route": "web",
+      "expected_tools": ["search_play_knowledge", "search_web"]
+    }
+  ]
+}

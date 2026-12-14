@@ -120,7 +120,7 @@ final class MovioUnityBridge: NSObject {
         super.init()
         // STT -> Unity forwarding (dispatch to main to be safe with Unity APIs)
         stt.onPartial = { [weak self] text in self?.sendToUnity("stt_partial:" + text) }
-        stt.onFinal   = { [weak self] text in self?.sendToUnity("stt_final:" + text) }
+        stt.onFinal   = { [weak self] text, _ in self?.sendToUnity("stt_final:" + text) }
         stt.onError   = { [weak self] msg  in self?.sendToUnity("error:" + msg) }
         // Ensure playback session is ready for TTS
         speech.configureAudioSession()

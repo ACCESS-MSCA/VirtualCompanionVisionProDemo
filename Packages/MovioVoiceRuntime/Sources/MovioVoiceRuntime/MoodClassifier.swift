@@ -48,7 +48,7 @@ public actor MoodClassifier {
         let language = NLLanguageRecognizer()
         language.processString(trimmed)
         guard language.dominantLanguage == .english else { return .neutral("Classifier supports English only") }
-        guard let model, let tokenizer else { return .neutral("Mood model not ready; using neutral") }
+        guard let model, let tokenizer else { return .neutral("Mood model not ready; using neutral", modelNotReady: true) }
         let started = ProcessInfo.processInfo.systemUptime
         do {
             let encoding = try tokenizer.encode(trimmed)

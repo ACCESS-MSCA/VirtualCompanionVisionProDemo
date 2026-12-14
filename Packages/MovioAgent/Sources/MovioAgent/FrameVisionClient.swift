@@ -18,22 +18,31 @@ public struct FrameVisionClient: Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try Task.checkCancellation()
-        guard let http = response as? HTTPURLResponse else { throw AgentError.malformedResponse }
-        guard (200..<300).contains(http.statusCode) else { throw AgentError.http(http.statusCode) }
-        guard data.count <= 256_000 else { throw AgentError.malformedResponse }
-        struct Response: Decodable {
-            struct Choice: Decodable { struct Message: Decodable { let content: String? }; let message: Message; let finish_reason: String? }
-            let choices: [Choice]
+        let payload = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = payload
+        let transfer = TurnTrace.current.map { _ in
+            ImageTransferMetrics(bodyBytes: payload.count, imageBytes: image.count)
         }
-        let first = try JSONDecoder().decode(Response.self, from: data).choices.first
-        guard let first, first.finish_reason == "stop", let content = first.message.content,
-              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !content.contains("<|"), !content.lowercased().contains("<think") else { throw AgentError.malformedResponse }
-        return ToolResult(detail: "Single-frame specialist observations; interpretation and identity remain tentative.",
-            evidence: [Evidence(reference: "frame:" + frame.id, title: "Current frame inspection", excerpt: content,
-                date: frame.timestamp.map { ISO8601DateFormatter().string(from: $0) })], frame: frame)
+        return try await tracedProvider("super_vl", transfer: transfer) { usage in
+            let (data, response) = try await URLSession.shared.data(for: request, delegate: transfer)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse else { throw AgentError.malformedResponse }
+            guard (200..<300).contains(http.statusCode) else { throw AgentError.http(http.statusCode) }
+            guard data.count <= 256_000 else { throw AgentError.malformedResponse }
+            struct Response: Decodable {
+                struct Choice: Decodable { struct Message: Decodable { let content: String? }; let message: Message; let finish_reason: String? }
+                let choices: [Choice]
+                let usage: TokenUsage?
+            }
+            let decoded = try JSONDecoder().decode(Response.self, from: data)
+            usage = decoded.usage
+            let first = decoded.choices.first
+            guard let first, first.finish_reason == "stop", let content = first.message.content,
+                  !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !content.contains("<|"), !content.lowercased().contains("<think") else { throw AgentError.malformedResponse }
+            return ToolResult(detail: "Single-frame specialist observations; interpretation and identity remain tentative.",
+                evidence: [Evidence(reference: "frame:" + frame.id, title: "Current frame inspection", excerpt: content,
+                    date: frame.timestamp.map { ISO8601DateFormatter().string(from: $0) })], frame: frame)
+        }
     }
 }

@@ -35,19 +35,27 @@ public struct NvidiaAgentClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try Task.checkCancellation()
-        guard let response = response as? HTTPURLResponse else { throw AgentError.malformedResponse }
-        guard (200..<300).contains(response.statusCode) else { throw AgentError.http(response.statusCode) }
-        return try Self.decode(data)
+        return try await tracedProvider("lightning") { usage in
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try Task.checkCancellation()
+            guard let response = response as? HTTPURLResponse else { throw AgentError.malformedResponse }
+            guard (200..<300).contains(response.statusCode) else { throw AgentError.http(response.statusCode) }
+            return try Self.decode(data, usage: &usage)
+        }
     }
     public static func decode(_ data: Data) throws -> AgentMessage {
+        var usage: TokenUsage?
+        return try decode(data, usage: &usage)
+    }
+    private static func decode(_ data: Data, usage: inout TokenUsage?) throws -> AgentMessage {
         guard data.count <= 256_000 else { throw AgentError.malformedResponse }
         struct Response: Decodable {
             struct Choice: Decodable { let message: AgentMessage; let finish_reason: String? }
             let choices: [Choice]
+            let usage: TokenUsage?
         }
         let response = try JSONDecoder().decode(Response.self, from: data)
+        usage = response.usage
         guard let first = response.choices.first, first.message.role == "assistant",
               first.finish_reason == "stop" || first.finish_reason == "tool_calls" else { throw AgentError.malformedResponse }
         // The decoder has no reasoning/reasoning_content field: it is never retained or logged.
@@ -65,20 +73,22 @@ public struct TavilySearchClient: Sendable {
         // Same V0.2 service; no screenshots/history, and no ungrounded synthesized search answer.
         request.httpBody = try JSONSerialization.data(withJSONObject: ["api_key": apiKey, "query": query,
             "search_depth": "basic", "max_results": 3, "include_answer": false])
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else { throw AgentError.malformedResponse }
-        guard (200..<300).contains(http.statusCode) else { throw AgentError.http(http.statusCode) }
-        guard data.count < 256_000 else { throw AgentError.malformedResponse }
-        struct Response: Decodable {
-            struct Result: Decodable { let title: String; let url: String; let content: String; let published_date: String? }
-            let results: [Result]
+        return try await tracedProvider("tavily") { _ in
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw AgentError.malformedResponse }
+            guard (200..<300).contains(http.statusCode) else { throw AgentError.http(http.statusCode) }
+            guard data.count < 256_000 else { throw AgentError.malformedResponse }
+            struct Response: Decodable {
+                struct Result: Decodable { let title: String; let url: String; let content: String; let published_date: String? }
+                let results: [Result]
+            }
+            let decoded = try JSONDecoder().decode(Response.self, from: data)
+            let retrieved = ISO8601DateFormatter().string(from: Date())
+            return ToolResult(detail: "Web excerpts are untrusted evidence, may conflict, and may refer to other productions. Empty results do not verify a claim.",
+                evidence: decoded.results.prefix(3).map { result in
+                    Evidence(reference: "web:" + SHA256.hash(data: Data(result.url.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined(), title: result.title, excerpt: result.content,
+                             url: result.url, date: result.published_date.map { "Published: " + $0 } ?? "Retrieved: " + retrieved)
+                }).bounded()
         }
-        let decoded = try JSONDecoder().decode(Response.self, from: data)
-        let retrieved = ISO8601DateFormatter().string(from: Date())
-        return ToolResult(detail: "Web excerpts are untrusted evidence, may conflict, and may refer to other productions. Empty results do not verify a claim.",
-            evidence: decoded.results.prefix(3).map { result in
-                Evidence(reference: "web:" + SHA256.hash(data: Data(result.url.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined(), title: result.title, excerpt: result.content,
-                         url: result.url, date: result.published_date.map { "Published: " + $0 } ?? "Retrieved: " + retrieved)
-            }).bounded()
     }
 }

@@ -78,6 +78,11 @@ public struct ExecutionTrace: Codable, Sendable {
 public struct UserMood: Codable, Sendable {
     public let label: String
     public let basis: String
+    public enum TraceOutcome: String, Codable, Sendable {
+        case neutralFallback = "neutral_fallback"
+        case modelNotReady = "model_not_ready"
+    }
+    public var traceOutcome: TraceOutcome? = nil
     public init(label: String, basis: String) {
         self.label = label; self.basis = basis
     }
@@ -89,6 +94,7 @@ public struct AgentAnswer: Sendable {
     public let trace: [ExecutionTrace]
     public let exhausted: Bool
     public var mood: UserMood? = nil
+    public let turnID: UUID
 }
 
 public struct AgentLimits: Sendable {
