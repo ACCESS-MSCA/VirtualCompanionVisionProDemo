@@ -21,7 +21,7 @@ Movio is a virtual companion for Apple Vision Pro that you can talk to while wat
 | Frame inspection | Examines the attached image when the answer depends on visible details | NVIDIA Nemotron Super VL |
 | Voice input | Transcribes spoken questions | Apple Speech |
 | Spoken answers | Reads the answer aloud | Local Kokoro, with Apple speech fallback |
-| Mood | Suggests a tentative delivery mood from the current prompt | Local GoEmotions, with manual and neutral options |
+| Mood | Suggests a tentative delivery mood from the text of the current prompt ([limits](#mood-estimation-limits)) | Local GoEmotions, with manual and neutral options |
 
 ## Configuration
 
@@ -39,6 +39,16 @@ Xcode can supply these variables under **Product › Scheme › Edit Scheme › 
 ### Production knowledge and local models
 
 The bundled [play file](Packages/MovioAgent/Sources/MovioAgent/Resources/play.json) is a sample. Replace it with sourced production information using the [knowledge file format](Documentation/KNOWLEDGE.md). Kokoro and GoEmotions run on the device after their assets are prepared. Switch off **Automatic mood estimation** in Settings or choose a manual mood from the **Mood** menu.
+
+### Mood estimation limits
+
+Automatic mood is a tentative guess from the words of the current prompt, not emotion tracking.
+
+- **Text only.** GoEmotions reads the typed or transcribed prompt. Tone of voice, facial expression, gaze and the attached image are not used. FluidAudio's SenseVoice can score emotion from audio, but the app does not call it.
+- **One turn at a time.** Each prompt is classified on its own, with no memory of earlier turns.
+- **English only, short prompts.** Other languages, and prompts longer than 128 tokens, fall back to neutral.
+- **Transcription errors carry over.** A misheard question is classified as transcribed.
+- **Few moods, cautious thresholds.** The 28 GoEmotions labels are grouped into happy, sad, angry and anxious. Neutral is returned when the top score is below 0.65, when neutral scores higher, or when two moods are close. Crying is never inferred from text.
 
 ## Usage
 
