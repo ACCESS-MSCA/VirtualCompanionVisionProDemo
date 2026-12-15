@@ -8,6 +8,8 @@ public actor KokoroEngine {
 
     public init() {}
 
+    public var isReady: Bool { ready }
+
     public func prepare() async throws {
         if ready { return }
         if let preparation { return try await preparation.value }

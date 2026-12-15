@@ -256,4 +256,128 @@ final class HarnessTests: XCTestCase {
         XCTAssertFalse(jsonText(message).contains("private"))
     }
 
+
+    func testMetadataExportLinksAnswerAndFiltersExecutedTools() async throws {
+        let privateText = "PRIVATE TEXT AND SECRET"
+        let unknownTool = call(privateText, #"{}"#)
+        let script = Script([unknownTool, local, call("classify_user_mood", "{}"), vision, vision, final(privateText)])
+        let base = try harness(script)
+        var services = base.services
+        services.classifyMood = { await script.classify($0) }
+        let h = AgentHarness(knowledge: base.knowledge, orchestrator: base.orchestrator, services: services)
+        let turn = TurnTrace(moodMode: "auto", mode: "offline", revision: "fixed-fixture")
+        turn.accept()
+        let answer = try await h.run(request: privateText, frame: FrameMetadata(available: true), turn: turn)
+        let output = MovioTurnOutput(answer: answer, userMood: "happy", moodBasis: "fixture")
+        let snapshot = turn.snapshot()
+        XCTAssertEqual(output.turnID, snapshot.turn_id)
+        XCTAssertEqual(snapshot.executed_evidence_tools, ["inspect_current_frame", "search_play_knowledge"])
+        XCTAssertNil(snapshot.evidence_tool_counts["search_web"])
+        XCTAssertEqual(snapshot.mood_classification_count, 1)
+        XCTAssertEqual(snapshot.provider_call_counts["super_vl"], 0)
+        XCTAssertEqual(snapshot.events.filter { $0.category == "tool" }.map(\.disposition),
+                       ["executed", "rejected", "executed", "cached", "executed", "rejected"])
+        let line = try snapshot.jsonLine()
+        XCTAssertEqual(line.last, 10)
+        XCTAssertFalse(String(decoding: line, as: UTF8.self).contains(privateText))
+        XCTAssertFalse(String(decoding: line, as: UTF8.self).contains("arguments"))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        XCTAssertNil(object["text"])
+        XCTAssertEqual(object["turn_id"] as? String, turn.id.uuidString)
+    }
+
+    func testFailedAttemptAndRejectedBatchAreTracedAsRecovery() async throws {
+        let bad = ToolCall(id: "duplicate", name: "search_web", arguments: #"{"query":"cast"}"#)
+        let script = Script([AgentMessage(role: "assistant", calls: [bad, bad]), final("Answer")])
+        let turn = TurnTrace(mode: "offline")
+        turn.accept()
+        let answer = try await harness(script).run(request: "Test", frame: FrameMetadata(available: true), turn: turn)
+        XCTAssertEqual(answer.turnID, turn.id)
+        let snapshot = turn.snapshot()
+        XCTAssertEqual(snapshot.retry_count, 1)
+        XCTAssertEqual(snapshot.model_attempt_count, 2)
+        XCTAssertEqual(snapshot.executed_evidence_tools, [])
+        XCTAssertEqual(snapshot.events.filter { $0.category == "tool" }.map(\.outcome),
+                       ["invalid_tool_batch", "invalid_tool_batch"])
+    }
+
+    func testCancellationRetainsOwnActivityWhileNextTurnCompletes() async throws {
+        let (entered, signal) = AsyncStream<Void>.makeStream()
+        let cancelled = TurnTrace()
+        cancelled.accept()
+        let script = Script([vision])
+        let first = AgentHarness(knowledge: try PlayKnowledge.load(),
+            orchestrator: MovioOrchestrator(model: { try await script.next($0) }),
+            services: AgentServices(web: { _ in throw AgentError.unavailable }, vision: { _ in
+                signal.yield(())
+                try await Task.sleep(for: .seconds(30))
+                return ToolResult(detail: "unexpected")
+            }))
+        let task = Task {
+            try await first.run(request: "Look", frame: FrameMetadata(available: true), turn: cancelled)
+        }
+        var started = entered.makeAsyncIterator()
+        _ = await started.next()
+        signal.finish()
+        task.cancel()
+        let next = TurnTrace(mode: "offline")
+        next.accept()
+        let answer = try await harness(Script([local, final()]))
+            .run(request: "Author?", frame: FrameMetadata(available: true), turn: next)
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled turn returned an answer")
+        } catch is CancellationError {}
+        XCTAssertEqual(answer.turnID, next.id)
+        XCTAssertNotEqual(cancelled.id, next.id)
+        XCTAssertEqual(cancelled.snapshot().status, "cancelled")
+        XCTAssertEqual(cancelled.snapshot().events.filter { $0.category == "tool" }.map(\.outcome), ["cancelled"])
+        XCTAssertNil(cancelled.snapshot().timings["end_to_end_ms"])
+        XCTAssertEqual(next.snapshot().executed_evidence_tools, ["search_play_knowledge"])
+        XCTAssertEqual(next.snapshot().provider_call_counts["super_vl"], 0)
+    }
+
+    func testAudioMilestonesAreScopedAndInterruptedDeliveryStaysTerminal() {
+        let start = TurnTrace.clock.now
+        let first = TurnTrace(inputModality: "voice", started: start)
+        let partial = start.advanced(by: .milliseconds(50))
+        let end = start.advanced(by: .milliseconds(200))
+        let accepted = start.advanced(by: .milliseconds(240))
+        first.recordRecognition(listeningSince: start, firstPartial: partial, end: end, source: "manual_stop", finalized: accepted)
+        first.accept(at: accepted)
+        first.finish("completed", answer: true, at: start.advanced(by: .milliseconds(500)))
+        first.finishAudio("interrupted")
+
+        let next = TurnTrace(started: start)
+        next.accept(at: start)
+        next.finish("completed", answer: true, at: end)
+        let playback = start.advanced(by: .milliseconds(750))
+        first.firstPlayback(at: playback) // A callback arriving after cancellation cannot add a first-playback milestone.
+        next.firstPlayback(at: playback)
+        let metrics = first.snapshot().timings
+        XCTAssertEqual(metrics["stt_first_partial_ms"], 50)
+        XCTAssertEqual(metrics["stt_utterance_end_to_final_ms"], 40)
+        XCTAssertEqual(metrics["utterance_end_to_answer_ms"], 300)
+        XCTAssertEqual(metrics["end_to_end_ms"], 260)
+        XCTAssertNil(metrics["tts_answer_to_first_playback_ms"])
+        XCTAssertEqual(first.snapshot().audio_status, "interrupted")
+        XCTAssertEqual(next.snapshot().timings["tts_answer_to_first_playback_ms"], 550)
+        XCTAssertNil(next.snapshot().timings["utterance_end_to_first_playback_ms"])
+    }
+
+    func testProviderUsageAndUnavailableImageTransferAreOptional() async throws {
+        let turn = TurnTrace()
+        let transfer = ImageTransferMetrics(bodyBytes: 120, imageBytes: 60)
+        try await TurnTrace.$current.withValue(turn) {
+            _ = try await tracedProvider("super_vl", transfer: transfer) { usage in
+                usage = TokenUsage(prompt_tokens: 10, completion_tokens: 2, total_tokens: 12)
+                return true
+            }
+        }
+        let snapshot = turn.snapshot()
+        XCTAssertEqual(snapshot.provider_call_counts["super_vl"], 1)
+        XCTAssertEqual(snapshot.events.first?.usage?.total_tokens, 12)
+        XCTAssertNil(snapshot.events.first?.image_upload_bytes)
+    }
+
 }

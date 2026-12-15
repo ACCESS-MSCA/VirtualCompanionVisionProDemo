@@ -36,9 +36,10 @@ public struct MoodDecision: Sendable {
     public let scores: [String: Double]
     public let reason: String
     public let elapsedMs: Int
+    public var modelNotReady = false
 
-    public static func neutral(_ reason: String) -> MoodDecision {
-        .init(mood: .neutral, scores: [:], reason: reason, elapsedMs: 0)
+    public static func neutral(_ reason: String, modelNotReady: Bool = false) -> MoodDecision {
+        .init(mood: .neutral, scores: [:], reason: reason, elapsedMs: 0, modelNotReady: modelNotReady)
     }
 
     // GoEmotions has no "crying" state; never infer that behavior from text.

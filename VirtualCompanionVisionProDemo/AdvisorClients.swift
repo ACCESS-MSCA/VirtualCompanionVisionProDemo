@@ -6,6 +6,7 @@ struct ChatMessage: Codable, Identifiable {
     let id = UUID()
     let role: String
     let content: String
+    var turnID: UUID? = nil
     private enum CodingKeys: String, CodingKey { case role, content }
 }
 struct ResponseFormat: Codable { let type: String }

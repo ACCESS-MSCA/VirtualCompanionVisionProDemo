@@ -23,18 +23,17 @@ internal import Combine
 struct AIRequestMetric {
     let provider: String
     let route: String
-    let ttftMs: Int
     let totalMs: Int
     let bytes: Int
     let statusCode: Int?
 
     var debugLine: String {
-        "[AI_METRIC] provider=\(provider) route=\(route) ttft_ms=\(ttftMs) total_ms=\(totalMs) bytes=\(bytes) status=\(statusCode ?? -1)"
+        "[AI_METRIC] provider=\(provider) route=\(route) total_ms=\(totalMs) bytes=\(bytes) status=\(statusCode ?? -1)"
     }
 
     var unityJSON: String {
         let statusValue = statusCode.map(String.init) ?? "null"
-        return "{\"provider\":\"\(provider)\",\"route\":\"\(route)\",\"ttft_ms\":\(ttftMs),\"total_ms\":\(totalMs),\"bytes\":\(bytes),\"status_code\":\(statusValue)}"
+        return "{\"provider\":\"\(provider)\",\"route\":\"\(route)\",\"ttft_ms\":null,\"total_ms\":\(totalMs),\"bytes\":\(bytes),\"status_code\":\(statusValue)}"
     }
 }
 
@@ -54,13 +53,12 @@ final class AIRequestMetricsCenter {
 fileprivate func timedData(for req: URLRequest,
                            provider: String,
                            route: String) async throws -> (Data, URLResponse, AIRequestMetric) {
-    let started = Date()
+    let started = TurnTrace.clock.now
     let (data, resp) = try await URLSession.shared.data(for: req)
-    let elapsedMs = Int(Date().timeIntervalSince(started) * 1000)
+    let elapsedMs = Int(TurnTrace.milliseconds(from: started))
     let status = (resp as? HTTPURLResponse)?.statusCode
     let metric = AIRequestMetric(provider: provider,
                                  route: route,
-                                 ttftMs: elapsedMs,
                                  totalMs: elapsedMs,
                                  bytes: data.count,
                                  statusCode: status)
@@ -78,7 +76,14 @@ func mcRequestMicPermission(_ handler: @escaping (Bool) -> Void) {
 final class SpeechToTextManager: NSObject, ObservableObject {
     @Published var isListening = false
     @Published var partialText: String = ""            // live transcript for UI (optional)
-    var onFinal: ((String) -> Void)?                   // callback for the final text
+    struct RecognitionTiming {
+        let start: TurnTrace.Instant
+        let firstPartial: TurnTrace.Instant?
+        let end: TurnTrace.Instant
+        let source: String
+        let finalized: TurnTrace.Instant
+    }
+    var onFinal: ((String, RecognitionTiming) -> Void)?
     var onPartial: ((String) -> Void)?                 // callback for partial recognition
     var onError: ((String) -> Void)?                   // callback for errors (permissions, session, recognizer, etc.)
 
@@ -87,6 +92,9 @@ final class SpeechToTextManager: NSObject, ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var silenceTimer: Timer?
+    private var sessionID = UUID()
+    private var listeningSince: TurnTrace.Instant?
+    private var firstPartial: TurnTrace.Instant?
 
     override init() {
         super.init()
@@ -122,6 +130,9 @@ final class SpeechToTextManager: NSObject, ObservableObject {
     func startListening(autoStopAfterSilence seconds: TimeInterval = 1.2) throws {
         guard task == nil, !audioEngine.isRunning else { return }
         partialText = ""
+        firstPartial = nil
+        let id = UUID()
+        sessionID = id
 
         // Ensure recognizer exists and is available for this locale/device
         guard let recognizer else {
@@ -148,91 +159,76 @@ final class SpeechToTextManager: NSObject, ObservableObject {
         audioEngine.stop()
         audioEngine.reset()
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
-            self?.request?.append(buffer)
+        input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            req.append(buffer)
         }
 
         audioEngine.prepare()
         do {
             try audioEngine.start()
         } catch {
-            onError?("Audio engine failed to start: \(error.localizedDescription)")
-            return
+            input.removeTap(onBus: 0)
+            request = nil
+            throw error
         }
-        DispatchQueue.main.async { self.isListening = true }
-        print("STT: Listening started")
+        listeningSince = TurnTrace.clock.now
+        isListening = true
 
-        // Start recognition task
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
-            guard let self = self else { return }
-            if let res = result {
-                let text = res.bestTranscription.formattedString
-                DispatchQueue.main.async {
-                    self.partialText = text
-                    self.onPartial?(text)
+            let observed = TurnTrace.clock.now
+            DispatchQueue.main.async {
+                guard let self, self.sessionID == id, self.isListening else { return }
+                if let result {
+                    let text = result.bestTranscription.formattedString
+                    if result.isFinal {
+                        self.finish(final: text, source: "recognizer_final", end: observed)
+                        return
+                    }
+                    if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        if self.firstPartial == nil { self.firstPartial = observed }
+                        self.partialText = text
+                        self.onPartial?(text)
+                        self.resetSilenceTimer(seconds, id: id)
+                    }
                 }
-                self.resetSilenceTimer(seconds)
-                if res.isFinal {
-
-                    self.finish(final: text)
+                if let error {
+                    self.finish(final: nil, source: "recognizer_error")
+                    self.onError?("Recognition error: \(error.localizedDescription)")
                 }
             }
-            if let e = error {
-                let lower = e.localizedDescription.lowercased()
-                // Ignore expected cancellations when we stop listening ourselves
-                if lower.contains("canceled") || lower.contains("cancelled") {
-                    print("STT: Recognition canceled (expected on stop)")
-                } else if lower.contains("failed to access assets") {
-                    print("STT: On-device speech assets not available on this device/simulator.")
-#if targetEnvironment(simulator)
-                    self.onError?("Speech recognition assets are not available in the simulator. Please test on a real device.")
-#else
-                    self.onError?("Speech recognition assets are not available for this language. Check on-device speech settings.")
-#endif
-                } else {
-                    print("STT: Recognition error:", e.localizedDescription)
-                    self.onError?("Recognition error: \(e.localizedDescription)")
-                }
-                self.finish(final: nil)
-            }
         }
-
-        // Kick off silence timer
-        resetSilenceTimer(seconds)
+        resetSilenceTimer(seconds, id: id)
     }
 
-    func stopListening(finalize: Bool = true) {
-        if finalize,
-           !partialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            finish(final: partialText)
-        } else {
-            finish(final: nil)
-        }
+    func stopListening(finalize: Bool = true, source: String = "manual_stop") {
+        let usable = !partialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        finish(final: finalize && usable ? partialText : nil, source: source)
     }
 
-    // MARK: - Internals
-    private func finish(final text: String?) {
-        print("STT: Finishing (final=\(text != nil))")
-        silenceTimer?.invalidate(); silenceTimer = nil
+    private func finish(final text: String?, source: String, end: TurnTrace.Instant = TurnTrace.clock.now) {
+        guard let start = listeningSince else { return }
+        sessionID = UUID()
+        listeningSince = nil
+        silenceTimer?.invalidate()
+        silenceTimer = nil
         audioEngine.inputNode.removeTap(onBus: 0)
         audioEngine.stop()
         request?.endAudio()
         task?.cancel()
         task = nil
         request = nil
-        let shouldEmit = isListening
-        DispatchQueue.main.async {
-            self.isListening = false
-            if let t = text, shouldEmit {
-                self.onFinal?(t)
-            }
+        isListening = false
+        if let text {
+            onFinal?(text, RecognitionTiming(start: start, firstPartial: firstPartial, end: end,
+                                            source: source, finalized: TurnTrace.clock.now))
         }
     }
 
-    private func resetSilenceTimer(_ seconds: TimeInterval) {
+    private func resetSilenceTimer(_ seconds: TimeInterval, id: UUID) {
         silenceTimer?.invalidate()
         silenceTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-            self?.stopListening(finalize: true)
+            guard let self, self.sessionID == id else { return }
+            self.stopListening(source: "silence_detection")
         }
     }
 }
@@ -264,7 +260,8 @@ struct ContentView: View {
     @State private var userInput: String = ""
     @State private var messages: [ChatMessage] = []
     @State private var evidence: [Evidence] = []
-    @State private var executionTrace: [ExecutionTrace] = []
+    @State private var turnSnapshot: TurnTraceSnapshot?
+    @State private var attachmentImport: (TurnTrace.Instant, TurnTrace.Instant)?
     @State private var frameLoadedAt: Date?
     @State private var isSending = false
     @State private var errorText: String?
@@ -281,6 +278,7 @@ struct ContentView: View {
     @State private var preparingModels = false
     @State private var responseTask: Task<Void, Never>?
     @State private var activeTurnID = UUID()
+    @State private var pendingTurn: TurnTrace?
     @State private var activeMicrophoneID = UUID()
     @State private var selectedVoiceGender: VoiceGender = .neutral
     @FocusState private var promptFocused: Bool
@@ -345,7 +343,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private var evidencePanel: some View {
-            if !evidence.isEmpty || !executionTrace.isEmpty {
+            if !evidence.isEmpty || turnSnapshot != nil {
                 DisclosureGroup("Evidence and tool activity") {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 6) {
@@ -357,10 +355,18 @@ struct ContentView: View {
                                     Link("Open source", destination: url).font(.caption)
                                 }
                             }
-                            ForEach(Array(executionTrace.enumerated()), id: \.offset) { _, entry in
-                                Text("\(entry.tool) · \(entry.outcome) · \(entry.milliseconds) ms")
-                                    .font(.caption2)
-                                if let arguments = entry.arguments { Text(arguments).font(.caption2) }
+                            if let trace = turnSnapshot {
+                                Text("Turn \(trace.turn_id.uuidString) · \(trace.status)").font(.caption2)
+                                let route = trace.executed_evidence_tools.joined(separator: ", ")
+                                Text(route.isEmpty ? "No evidence tools executed" : route).font(.caption2)
+                                ForEach(trace.timings.keys.sorted(), id: \.self) { metric in
+                                    Text("\(metric) · \(Int(trace.timings[metric] ?? 0)) ms").font(.caption2)
+                                }
+                                ForEach(Array(trace.events.enumerated()), id: \.offset) { _, event in
+                                    let duration = event.duration_ms.map { " · \(Int($0)) ms" } ?? ""
+                                    Text("\(event.name) · \(event.disposition.map { $0 + " · " } ?? "")\(event.outcome)\(duration)")
+                                        .font(.caption2)
+                                }
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 160)
@@ -497,11 +503,16 @@ struct ContentView: View {
                 }
                 .onChange(of: selectedItem) { _, newItem in
                     Task {
-                        if let data = try? await newItem?.loadTransferable(type: Data.self) {
+                        let started = TurnTrace.clock.now
+                        let data = try? await newItem?.loadTransferable(type: Data.self)
+                        guard selectedItem == newItem else { return }
+                        if let data {
+                            attachmentImport = (started, TurnTrace.clock.now)
                             selectedImageData = data
                             frameLoadedAt = Date()
                         } else {
                             selectedImageData = nil
+                            attachmentImport = nil
                         }
                     }
                 }
@@ -549,7 +560,7 @@ struct ContentView: View {
                     selectedMood = manualMood ?? .neutral
                     messages = []
                     evidence = []
-                    executionTrace = []
+                    turnSnapshot = nil
                     lastSpoken = nil
                     imageURLText = ""
                 }
@@ -587,7 +598,7 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { event in
             if let type = event.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber,
                type.uintValue == AVAudioSession.InterruptionType.began.rawValue {
-                cancelResponse()
+                cancelResponse(reason: "audio_session_interruption")
             }
         }
     }
@@ -609,7 +620,7 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func startResponse() {
+    private func startResponse(recognition: SpeechToTextManager.RecognitionTiming? = nil) {
         guard !isSending, !showServiceSettings else { return }
         guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorText = "Open Settings and add your NVIDIA API key. Your question is still in the input field."
@@ -619,8 +630,20 @@ struct ContentView: View {
             errorText = "Attach a screenshot or enter an image URL before sending. Your question is still in the input field."
             return
         }
-        activeTurnID = UUID()
-        responseTask = Task { await send() }
+        let mode = manualMood != nil ? "manual" : (automaticMoodEnabled ? "auto" : "off")
+        let turn = TurnTrace(inputModality: recognition == nil ? "text" : "voice", moodMode: mode,
+                             started: recognition?.start ?? TurnTrace.clock.now)
+        if let recognition {
+            turn.recordRecognition(listeningSince: recognition.start, firstPartial: recognition.firstPartial,
+                                   end: recognition.end, source: recognition.source, finalized: recognition.finalized)
+        }
+        turn.accept(at: recognition?.finalized ?? TurnTrace.clock.now)
+        activeTurnID = turn.id
+        pendingTurn = turn
+        isSending = true
+        evidence = []
+        turnSnapshot = turn.snapshot()
+        responseTask = Task { await send(turn: turn) }
     }
 
     @MainActor
@@ -661,12 +684,17 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func cancelResponse() {
+    private func cancelResponse(reason: String = "stopped") {
+        if let pendingTurn {
+            let time = TurnTrace.clock.now
+            pendingTurn.record("turn", name: "cancel", outcome: reason, started: time, ended: time)
+        }
+        pendingTurn = nil
         activeTurnID = UUID()
         activeMicrophoneID = UUID()
         responseTask?.cancel()
         responseTask = nil
-        speech.stop()
+        speech.stop(reason: reason)
         if stt.isListening { stt.stopListening(finalize: false) }
         isSending = false
     }
@@ -714,13 +742,6 @@ struct ContentView: View {
             }
         }
         return (data, mime)
-    }
-
-    // DRY: append assistant message and speak it
-    private func showAndSpeak(_ text: String) {
-        guard !Task.isCancelled else { return }
-        messages.append(.init(role: "assistant", content: text))
-        speakAnswer(text)
     }
 
     private func extractSpeakable(from full: String) -> String {
@@ -778,12 +799,16 @@ struct ContentView: View {
     }
 
     @MainActor
-    private func speakAnswer(_ text: String) {
-        guard !Task.isCancelled else { return }
+    @discardableResult
+    private func speakAnswer(_ text: String, turn: TurnTrace? = nil) -> Bool {
+        guard !Task.isCancelled else { return false }
         let speakable = sanitizeForSpeech(extractSpeakable(from: text))
-        guard !speakable.isEmpty else { return }
+        guard !speakable.isEmpty else { return false }
         lastSpoken = speakable
-        speech.speak(speakable, mood: selectedMood, gender: selectedVoiceGender)
+        speech.speak(speakable, mood: selectedMood, gender: selectedVoiceGender, turn: turn) {
+            if let turn { publish(turn) }
+        }
+        return true
     }
 
     /// Toggle push-to-talk mic:
@@ -823,34 +848,22 @@ struct ContentView: View {
             }
 
             // On final transcript: populate field, stop STT, restore playback, auto-send.
-            self.stt.onFinal = { finalText in
-                DispatchQueue.main.async {
-                    guard self.activeMicrophoneID == microphoneID else { return }
-                    self.userInput = finalText
-                    // Return to playback for TTS
-                    try? self.speech.configureAudioSession()
-                    // Auto-send if we have something
-                    if !self.userInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        self.startResponse()
-                    }
+            self.stt.onFinal = { finalText, timing in
+                guard self.activeMicrophoneID == microphoneID else { return }
+                self.userInput = finalText
+                try? self.speech.configureAudioSession()
+                if !finalText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.startResponse(recognition: timing)
                 }
             }
             self.stt.onPartial = { live in
-                DispatchQueue.main.async {
-                    guard self.activeMicrophoneID == microphoneID else { return }
-                    self.userInput = live
-                }
+                guard self.activeMicrophoneID == microphoneID else { return }
+                self.userInput = live
             }
             self.stt.onError = { message in
-                DispatchQueue.main.async {
-                    guard self.activeMicrophoneID == microphoneID else { return }
-                    self.errorText = message
-                    if self.stt.isListening {
-                        self.stt.stopListening(finalize: false)
-                    }
-                    // Return to playback session for TTS
-                    try? self.speech.configureAudioSession()
-                }
+                guard self.activeMicrophoneID == microphoneID else { return }
+                self.errorText = message
+                try? self.speech.configureAudioSession()
             }
 
             do {
@@ -902,17 +915,26 @@ struct ContentView: View {
 
     // MARK: - V0.2 Swift harness and Nemotron orchestration
     @MainActor
-    private func send() async {
-        guard !isSending else { return }
-        let turnID = activeTurnID
-        isSending = true
-        defer { if activeTurnID == turnID { isSending = false; responseTask = nil } }
+    private func send(turn: TurnTrace) async {
+        let turnID = turn.id
+        var speechOwnsTrace = false
+        defer {
+            if activeTurnID == turnID { isSending = false; responseTask = nil; pendingTurn = nil }
+            if !speechOwnsTrace {
+                turn.finish(Task.isCancelled ? "cancelled" : "error")
+                publish(turn)
+            }
+        }
+        guard !Task.isCancelled, activeTurnID == turnID else { return }
         errorText = nil
         speech.stop()
         // Snapshot input and configuration before the first suspension.
         let trimmed = userInput.trimmingCharacters(in: .whitespacesAndNewlines)
         let prompt = trimmed.isEmpty ? "What is visible in this frame?" : trimmed
         let image = selectedImageData
+        if image != nil, let (start, end) = attachmentImport {
+            turn.record("image", name: "photo_import", outcome: "ok", started: start, ended: end)
+        }
         let imageURL = imageURLText.trimmingCharacters(in: .whitespacesAndNewlines)
         let loadedAt = frameLoadedAt
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -922,25 +944,34 @@ struct ContentView: View {
         let manual = manualMood
         let classifyMood = automaticMoodEnabled && manual == nil
         let localClassifier = classifier
-        evidence = []; executionTrace = []
         activeEngine = "Nemotron Lightning · Swift-controlled tools"
         do {
             var frozen = image
             var timestamp = loadedAt
             if frozen == nil && !imageURL.isEmpty {
                 do {
-                    let (data, _) = try await fetchImageFromURL(imageURL)
+                    let (data, _) = try await turn.measure("image", name: "url_import") {
+                        try await fetchImageFromURL(imageURL)
+                    }
                     frozen = data; timestamp = Date()
                 } catch {
                     try Task.checkCancellation()
                     guard activeTurnID == turnID else { return }
+                    turn.finish(TurnTrace.failure(error))
                     errorText = "An image is required. Load a valid screenshot and try again."
                     return
                 }
             }
             try Task.checkCancellation()
             guard activeTurnID == turnID else { return }
-            guard let frozen, let (frameBytes, _) = prepareImageForVLM(frozen), frameBytes.count <= 3_000_000 else {
+            let frameBytes = try? turn.measure("image", name: "prepare") {
+                guard let frozen, let (bytes, _) = prepareImageForVLM(frozen), bytes.count <= 3_000_000 else {
+                    throw AgentError.imageRequired
+                }
+                return bytes
+            }
+            guard let frameBytes else {
+                turn.finish("image_required")
                 errorText = "A valid screenshot is required for every turn."
                 return
             }
@@ -956,7 +987,9 @@ struct ContentView: View {
             if classifyMood {
                 moodTool = { text in
                     let decision = await localClassifier.classify(text)
-                    return UserMood(label: decision.mood.rawValue, basis: decision.reason)
+                    var mood = UserMood(label: decision.mood.rawValue, basis: decision.reason)
+                    mood.traceOutcome = decision.modelNotReady ? .modelNotReady : (decision.scores.isEmpty ? .neutralFallback : nil)
+                    return mood
                 }
             } else {
                 moodTool = nil
@@ -969,20 +1002,37 @@ struct ContentView: View {
                     return try await FrameVisionClient().inspect(image: frameBytes, question: question, frame: frame, apiKey: key)
                 }, classifyMood: moodTool)
             let answer = try await AgentHarness(knowledge: knowledge, orchestrator: orchestrator, services: services, sensitiveValues: configuredSecrets)
-                .run(request: prompt, history: history, frame: frame)
+                .run(request: prompt, history: history, frame: frame, turn: turn)
             guard !Task.isCancelled, activeTurnID == turnID else { return }
             selectedMood = manual ?? answer.mood.flatMap { TurnMood(rawValue: $0.label) } ?? .neutral
             moodSummary = manual.map { "Manual preference: " + $0.rawValue } ??
                 answer.mood.map { "Tentative: " + $0.label + " · " + $0.basis } ??
                 "Automatic mood estimation is off"
             evidence = answer.evidence
-            executionTrace = answer.trace
+            turnSnapshot = turn.snapshot()
             // The only route into speech is the final answer after checking the turn identity.
             let output = MovioTurnOutput(answer: answer, userMood: selectedMood.rawValue, moodBasis: moodSummary)
-            showAndSpeak(output.text)
+            messages.append(.init(role: "assistant", content: output.text, turnID: turn.id))
+            speechOwnsTrace = speakAnswer(output.text, turn: turn)
         } catch {
             guard !Task.isCancelled, activeTurnID == turnID else { return }
+            turn.finish(TurnTrace.failure(error))
             errorText = "Movio couldn't complete this turn. Check configuration and try again."
         }
     }
+
+    @MainActor
+    private func publish(_ turn: TurnTrace) {
+        let snapshot = turn.snapshot()
+        if activeTurnID == turn.id || turnSnapshot?.turn_id == turn.id { turnSnapshot = snapshot }
+        guard ProcessInfo.processInfo.environment["MOVIO_TRACE_JSONL"] == "1" else { return }
+        do {
+            let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                       appropriateFor: nil, create: true)
+            try snapshot.appendJSONLine(to: directory.appendingPathComponent("movio-turns.jsonl"))
+        } catch {
+            print("Movio could not write turn trace.")
+        }
+    }
+
 }

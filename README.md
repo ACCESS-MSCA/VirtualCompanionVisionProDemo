@@ -94,6 +94,31 @@ swift run --package-path Packages/MovioCLI movio \
 
 The example knowledge file is fictional. Output is JSON with answer text, user mood, evidence and tool activity. Use `--demo` for a scripted offline check or `--help` for CLI options.
 
+Add `--trace-jsonl /path/to/turns.jsonl` to append metadata to a separate file. The answer JSON stays on stdout. Its `turnID` matches `turn_id` in the trace and the ID shown in the app’s **Evidence and tool activity** panel. The trace records ordered tool activity, including executed tools, rejected proposals, cached results and retries. GoEmotions is counted separately from the evidence route. Trace files exclude credentials, prompts, transcripts, answers, tool arguments, reasoning, image pixels and audio.
+
+## Benchmarking
+
+From the repository root, build the CLI once and run the saved cases:
+
+```sh
+swift build --package-path Packages/MovioCLI
+CLI=Packages/MovioCLI/.build/debug/movio
+RUN_DIR="$(mktemp -d)"
+python3 Scripts/benchmark.py --cli "$CLI" --repetitions 5 --output "$RUN_DIR/offline.jsonl"
+```
+
+Offline mode works without credentials. It runs the Swift harness against scripted model proposals and synthetic vision and web responses. The cases cover local play knowledge only, frame inspection only, local knowledge plus frame inspection with zero web calls, and web search after a local lookup. These timings measure the fixture workflow.
+
+For hosted provider measurements, configure `NVIDIA_API_KEY` or `MOVIO_NVIDIA_API_KEY`, then run:
+
+```sh
+python3 Scripts/benchmark.py --cli "$CLI" --live --repetitions 5 --output "$RUN_DIR/live.jsonl"
+```
+
+Set `MOVIO_TAVILY_API_KEY` to include the web case in live mode. Each run prints per-case and overall sample counts, median and p95 end-to-end latency, failure rate, and actual tool-route counts. Route matches compare executed evidence tools with each case’s expected route. [Saved cases](Evaluation/Benchmark/cases.json) · [Example offline trace](Evaluation/Benchmark/example-trace.jsonl)
+
+The macOS CLI measures typed turns. Use the visionOS app on Apple Vision Pro for microphone capture, transcript finalization, and Kokoro or Apple playback. In the Xcode Run scheme, set `MOVIO_TRACE_JSONL=1` to export accepted app turns to `Documents/movio-turns.jsonl` in the app container. [Metric definitions, trace schema, and device procedure](Documentation/BENCHMARK.md)
+
 ## Tests
 
 Run the app tests with **⌘U** in Xcode. Run the harness tests with:
